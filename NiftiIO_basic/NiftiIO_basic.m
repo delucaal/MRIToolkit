@@ -9,6 +9,13 @@ classdef NiftiIO_basic < handle
     methods (Static)
         
         function ConvertDicomFolder2Nifti(dicom_folder,output_folder)
+            % Converts all DICOM series in dicom_folder to NIfTI with
+            % dcm2niix, writing .nii, .json (BIDS sidecar) and, for
+            % diffusion series, .bval/.bvec files to output_folder. Files
+            % are named after the folder and the protocol name.
+            % Requires dcm2niix, configured as MRIToolkit.dcm2niix in
+            % MRIToolkitDefineLocalVars.m.
+            % Example: NiftiIO_basic.ConvertDicomFolder2Nifti('DICOM/sub01','nifti')
             global MRIToolkit;
             if(isfield(MRIToolkit,'dcm2niix') && exist(MRIToolkit.dcm2niix,'file'))
                 cmd = [MRIToolkit.dcm2niix ' -o ' output_folder ' -b y -f %f_%p ' dicom_folder];
@@ -22,6 +29,23 @@ classdef NiftiIO_basic < handle
         end
         
         function OrganizeDataBIDSLike(dicom_folder,output_root)   
+            % Converts DICOM data of multiple subjects to NIfTI and organizes
+            % it in a BIDS-like structure. dicom_folder must contain one
+            % folder of DICOM files per subject (and session). In
+            % output_root, the function creates:
+            %   RawNii/sub-<name>[-ses-<n>]/<type>/ the converted images,
+            %       named sub-<name>-ses-<n>_<protocol>_<k>, with their
+            %       .json sidecar and, for diffusion data, .bval/.bvec
+            %   derivatives/ an empty folder for processed data
+            %   TempProcessing/ a temporary working folder
+            % The image type folder (anat, dwi, func) is guessed from the
+            % protocol name using BIDSdefinitions.txt (if found in the
+            % path) or built-in rules; series with .bval files are always
+            % placed in dwi. The prefixes "sub-" and "-ses-<n>" are added
+            % if the subject folder names do not contain them.
+            % Requires dcm2niix (see ConvertDicomFolder2Nifti) and the
+            % JSONio library (MRIToolkit.JSONio in MRIToolkitDefineLocalVars.m).
+            % Example: NiftiIO_basic.OrganizeDataBIDSLike('DICOM',pwd)
             global MRIToolkit;
             if(isempty(which('jsonread')))
                 if(isfield(MRIToolkit,'JSONio') && exist(MRIToolkit.JSONio,'dir') > 0)
@@ -133,7 +157,7 @@ classdef NiftiIO_basic < handle
                        dest_prefix = strcat(dest_prefix, ['_' num2str(existing_outputs)]);
                        copyfile(fullfile(TempDirectory,json_files(json_id).name),[dest_prefix '.json']);
                        corresponding_image = dir(fullfile(TempDirectory,[json_files(json_id).name(1:end-5) '.nii*']));
-                       [~,~,extension] = fileparts(corresponding_image.name);
+                       [~,extension] = MRTQuant.NiiBaseName(corresponding_image.name);
                        copyfile(fullfile(TempDirectory,corresponding_image.name),[dest_prefix extension]);
                        if(bvals_or_bvecs == 1)
                            bvals = fullfile(TempDirectory,[json_files(json_id).name(1:end-5) '.bval']);
@@ -162,12 +186,18 @@ classdef NiftiIO_basic < handle
         end
         
         function WriteJSONDescription(varargin)
-            % Write a .JSON file describing the performed processing.
+            % Writes a .json sidecar describing the performed processing,
+            % next to an output file (BIDS-like: dwi.nii.gz -> dwi.json).
             % Input arguments:
             % props: a struct containing the properties to store to the
-            % .json file. Can also be a file from which to copy most
+            % .json file. Can also be a .json file from which to copy most
             % parameters.
-            % output: the output file excluding the .json extension
+            % output: the output file the sidecar describes. A .nii,
+            %   .nii.gz, .mat, .txt, .tck, .trk, .vtk or .json extension
+            %   is removed. Can also be a cell array of output files, in
+            %   which case one sidecar is written for each of them.
+            % Sidecars are not written if disabled with
+            % MRTQuant.EnforceJSON(false).
             global MRIToolkit
             
             if(isfield(MRIToolkit,'EnforceJSON'))
@@ -196,13 +226,19 @@ classdef NiftiIO_basic < handle
             if(isempty(output))
                 error('Missing mandatory argument output');
             end
+            if(~iscell(output))
+                output = {output};
+            end
                         
             CallerFunction = dbstack;
             jsonprops.ExecutedFunction = [CallerFunction(end).file ':' num2str(CallerFunction(end).line)];
             jsonprops.SoftwareVersion = MRIToolkit.version;
             
             jsonprops = jsonencode(jsonprops,'ConvertInfAndNaN',false);
-            write_text_file([output '.json'],jsonprops); 
+            for ij=1:length(output)
+                base = regexprep(char(output{ij}),'\.(nii\.gz|nii|mat|txt|tck|trk|vtk|json)$','','ignorecase');
+                write_text_file([base '.json'],jsonprops);
+            end
         end
         
     end

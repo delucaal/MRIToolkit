@@ -2357,9 +2357,7 @@ classdef EDTI_Library < handle
         function [I, VDims, suc, hdr] = E_DTI_read_nifti_file(fn)
             
             requested_fn = fn;
-            if(exist(fn,'file') < 1 && endsWith(fn,'.nii'))
-                fn = [fn '.gz'];
-            end
+            fn = MRTQuant.FindNii(fn); % accepts .nii or .nii.gz
             if(exist(fn,'file') < 1)
                 error('MRIToolkit:FileNotFound','File not found: %s',requested_fn);
             end
@@ -3213,10 +3211,10 @@ classdef EDTI_Library < handle
                         'Corrected (from fit)','Fit','reference','Location','west')
                 end
                 set(h_k, 'InvertHardCopy', 'off');
-                print(h_k,'-dpng','-r300',[par.f_out_nii(1:end-3) 'png']);
+                print(h_k,'-dpng','-r300',[MRTQuant.NiiBaseName(par.f_out_nii) '.png']);
                 if par.show_summ_plot==2
                     set(h_k,'visible','on')
-                    savefig(h_k,[par.f_out_nii(1:end-3) 'fig'])
+                    savefig(h_k,[MRTQuant.NiiBaseName(par.f_out_nii) '.fig'])
                 end
                 close(h_k)
             end
@@ -4618,10 +4616,8 @@ classdef EDTI_Library < handle
             [DWI,VDims] = EDTI_Library.E_DTI_read_nifti_file(f_DWI);
             hdr = [];
             try
-                hdr = load_untouch_header_only(f_DWI);
+                hdr = load_untouch_header_only(MRTQuant.FindNii(f_DWI));
             catch
-                pf = dir([strrep(strrep(f_DWI,'.nii',''),'.gz','') '.nii*']);
-                hdr = load_untouch_header_only(fullfile(pf.folder,pf.name));
             end
             
             b = textread(f_BM);
@@ -9436,20 +9432,20 @@ classdef EDTI_Library < handle
         function GibbsRingingCorrection(fnp_in,fnp_out)
             
             try
-                txt_file = load([fnp_in(1:end-4) '.txt']);
+                txt_file = load([MRTQuant.NiiBaseName(fnp_in) '.txt']);
             catch
                 error(['Cannot find a .txt gradient file associated to ' fnp_in]);
             end
             
             % bval = sum(txt_file(:,[1 4 6]),2);
-            [~,~,IX] = EDTI.GetNumOfB0sDWIs('nii_file',fnp_in);
+            [~,~,IX] = MRTQuant.GetNumOfB0sDWIs('nii_file',fnp_in);
             % IX = find(bval < 1);
             IXd = diff(IX);
             if(~isempty(IXd) && any(IXd) ~= 1)
                 error('The .nii file should be sorted per ascending b-value');
             end
             
-            nrb0 = EDTI.GetNumOfB0sDWIs('nii_file',fnp_in);
+            nrb0 = MRTQuant.GetNumOfB0sDWIs('nii_file',fnp_in);
             
             parameters.NrB0 = nrb0;
             parameters.lambda = 100;

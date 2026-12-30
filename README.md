@@ -123,8 +123,8 @@ A step-by-step guide is also available as a [PDF](img/MRIToolkitInstallationNote
   help MRTQuant.LoadNifti
   ```
 
-> [!IMPORTANT]
-> Always refer to NIfTI files with the `.nii` extension in function calls, even when the file on disk is compressed (`.nii.gz`). Compression is handled internally.
+> [!NOTE]
+> NIfTI files can be given as `.nii` or `.nii.gz`: if the named file does not exist, the other extension is used. Output names given explicitly are used as they are. When MRIToolkit chooses the name (an output prefix, or a default output), the output is compressed if the input was, or if `MRTQuant.EnforceNiiGz(true)` is set. Every output comes with a `.json` sidecar describing how it was made (disable with `MRTQuant.EnforceJSON(false)`).
 
 ## Toolbox components
 

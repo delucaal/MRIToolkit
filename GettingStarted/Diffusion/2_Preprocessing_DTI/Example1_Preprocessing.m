@@ -18,8 +18,7 @@ dwi = 'sub-MRI_ses-1/dwi/sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1';
 t1 = 'sub-MRI_ses-1/anat/sub-MRI_ses-1_sT1W_3D_TFE_1_brain';
 
 %% Optional: save all outputs as compressed NIfTI (.nii.gz)
-% Always refer to the files with the .nii extension in function calls, also
-% when they are compressed on disk.
+% Inputs can be given as .nii or .nii.gz: the existing file is used.
 MRTQuant.EnforceNiiGz(true);
 
 %% Generate the b-matrix (.txt) from the .bval and .bvec files
@@ -47,7 +46,7 @@ MRTQuant.FlipPermuteSpatialDimensions('nii_file',[dwi '.nii'],'output',[dwi '_FP
 % MRTQuant.PerformSignalDriftCorrection('nii_file',[dwi '_FP.nii'],'output',[dwi '_FP_sdc.nii']);
 
 %% Optional: MP-PCA denoising
-% The output name is a prefix: "_denoised.nii" is added automatically.
+% The output name is a prefix: "_denoised.nii(.gz)" is added automatically.
 MRTQuant.PerformMPPCADenoising('nii_file',[dwi '_FP.nii'],'output',[dwi '_FP']);
 
 %% Optional: Gibbs ringing correction

@@ -234,13 +234,21 @@ function mrtd_preproc(varargin)
     delete([temp_mat_file(1:end-4) '*'])
 %     [fp,fn,~] = fileparts(output_file);
 %     output_file = fullfile(fp,fn);
-    delimiter = strfind(output_file,'.nii');
-    if(isempty(delimiter))
-        delimiter = length(output_file);
+    % -out can be a name without extension, .nii or .nii.gz. Without
+    % extension, the output follows the compression of the input.
+    [output_file,out_ext] = MRTQuant.NiiBaseName(output_file);
+    if(isempty(out_ext))
+        out_ext = MRTQuant.NiiOutputExt(file_in);
     end
-    output_file = output_file(1:delimiter);
 
-    MRTQuant.WriteNifti(mrt_data,[output_file '.nii']);
+    MRTQuant.WriteNifti(mrt_data,[output_file out_ext]);
+
+    json.CallFunction = 'mrtd_preproc';
+    json.Description = 'Preprocessing with the mrtd_preproc command line tool';
+    json.ReferenceFile = file_in;
+    json.ProcessingType = 'Preprocessing';
+    json.Parameters.options = coptions;
+    NiftiIO_basic.WriteJSONDescription('output',[output_file out_ext],'props',json);
     
     fout = fopen([output_file '.bval'],'wt');
     for ij=1:length(mrt_data.bvals)

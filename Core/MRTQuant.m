@@ -109,11 +109,11 @@ classdef MRTQuant < handle
             end
             if(isfield(data,'bvals'))
                 bv = data.bvals';
-                save(strrep(strrep(file_name,'.nii','.bval'),'.gz',''),'bv','-ascii');
+                save([MRTQuant.NiiBaseName(file_name) '.bval'],'bv','-ascii');
             end
             if(isfield(data,'bvecs'))
                 bv = data.bvecs';
-                save(strrep(strrep(file_name,'.nii','.bvec'),'.gz',''),'bv','-ascii');
+                save([MRTQuant.NiiBaseName(file_name) '.bvec'],'bv','-ascii');
             end
         end
 
@@ -147,7 +147,7 @@ classdef MRTQuant < handle
             data = MRTQuant.LoadNifti(nii_file,1);
             MRTQuant.WriteNifti(data,output);
 
-            NiftiIO_basic.WriteJSONDescription('output',output(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',output,'props',json);
         end
 
         function [permute_order,sign_order] = ConformSpatialDimensions(varargin)
@@ -173,12 +173,7 @@ classdef MRTQuant < handle
             data_in = nii_file;
             data_out = output;
 
-            try
-                nii = load_untouch_nii(data_in);
-            catch
-                data_in = [data_in '.gz'];
-                nii = load_untouch_nii(data_in);
-            end
+            nii = load_untouch_nii(MRTQuant.FindNii(data_in));
             [out_data,permute_order,sign_order] = MRT_Library.ConformImageAndHeaderOrientation(nii);
 
             MRTQuant.WriteNifti(out_data,data_out,0);
@@ -191,8 +186,7 @@ classdef MRTQuant < handle
             json.permute_order = permute_order;
             json.sign_order = sign_order;
             json.original_header = nii.hdr;
-            fn = strrep(strrep(data_out,'.nii',''),'.gz','');
-            NiftiIO_basic.WriteJSONDescription('output',fn,'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',data_out,'props',json);
 
         end
 
@@ -224,24 +218,19 @@ classdef MRTQuant < handle
             data_out = output;
             json_def = NiftiIO_basic.ReadJSONDescription('json_file',json_in);
 
-            try
-                hdr = MRTQuant.LoadNifti(data_in);
-            catch
-                data_in = [data_in '.gz'];
-                hdr = MRTQuant.LoadNifti(data_in);
-            end
+            hdr = MRTQuant.LoadNifti(data_in);
 
             out_data = MRT_Library.RestoreImageHeaderOrientation(hdr,json_def.original_header,...
                 json_def.permute_order,json_def.sign_order);
             save_untouch_nii(out_data,data_out);
 
-            json.CallFunction = 'MRTQuant.ConformSpatialDimensions';
-            json.Description = my_help('MRTQuant.ConformSpatialDimensions');
+            json.CallFunction = 'MRTQuant.RestoreSpatialDimensions';
+            json.Description = my_help('MRTQuant.RestoreSpatialDimensions');
             json.ReferenceFile = nii_file;
             json.ProcessingType = 'Preprocessing';
+            json.Parameters.json_file = json_in;
 
-            fn = strrep(strrep(data_out,'.nii',''),'.gz','');
-            %NiftiIO_basic.WriteJSONDescription('output',fn,'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',data_out,'props',json);
 
         end
         
@@ -283,7 +272,8 @@ classdef MRTQuant < handle
                 end
                 bvec_file = GiveValueForName(coptions,'bvec_file');
                 if(isempty(bvec_file))
-                    bvec_file = [bval_file(1:end-4) 'bvec'];
+                    [bp,bn] = fileparts(bval_file);
+                    bvec_file = fullfile(bp,[bn '.bvec']);
                 end
                 txt_file = GiveValueForName(coptions,'output');
                 if(isempty(txt_file))
@@ -308,7 +298,11 @@ classdef MRTQuant < handle
         end
 
         function [bvals,grad] = bval_bvec_from_b_Matrix(b)
-            % Computes bvals and bvecs for a given b (b-matrix)
+            % Computes the b-values and gradient directions from a b-matrix
+            % b (N x 6, as in the .txt files: bxx 2bxy 2bxz byy 2byz bzz).
+            % Returns bvals (N x 1) and grad (N x 3, unit vectors; 0 for
+            % b = 0 volumes). Example:
+            % [bvals,grad] = MRTQuant.bval_bvec_from_b_Matrix(load('dwi.txt'))
             bvals = sum(b(:,[1 4 6]),2);
 
             BSign = sign(sign(b(:,1:3)) + 0.0001);   % Adding 0.0001 avoids getting zeros here
@@ -320,8 +314,15 @@ classdef MRTQuant < handle
         end
 
         function mask = EnhancedSpatialMasking(DWI, tuning_param, morphological_size)
-            % Computes a mask for dMRI data using combinations of thresholding
-            % and image-processing (erosions)
+            % Computes a brain mask from a 3D image (e.g. the mean b = 0
+            % s/mm2 volume) by thresholding and morphological filtering.
+            % Arguments:
+            % DWI: the 3D image
+            % tuning_param: threshold tuning factor, typically 0.5-1
+            %   (higher = tighter mask). 0 returns a mask of the whole volume
+            % morphological_size: size of the morphological filter in
+            %   voxels, e.g. 7
+            % Example: mask = MRTQuant.EnhancedSpatialMasking(b0,0.7,7)
             mask = EDTI_Library.E_DTI_Create_Mask_From_DWI_enhanced_IND(DWI, tuning_param, morphological_size);
         end
 
@@ -333,7 +334,7 @@ classdef MRTQuant < handle
             [bval, grad] =  EDTI_Library.E_DTI_GetGradientsandBval_SC(MAT.b, 0);
             MAT.DWI = EDTI_Library.E_DTI_DWI_cell2mat(MAT.DWI);
 
-            EDTI_Library.E_DTI_write_nifti_file(MAT.DWI,MAT.VDims,[prefix_out '.nii']);
+            EDTI_Library.E_DTI_write_nifti_file(MAT.DWI,MAT.VDims,[prefix_out MRTQuant.NiiOutputExt()]);
 
             bval_file = fopen([prefix_out '.bval'],'wt');
             for ij=1:length(bval)
@@ -373,28 +374,28 @@ classdef MRTQuant < handle
             if(~isempty(tgt_bval))
                 par.bvalC = (tgt_bval);
             end
-            json.target_bval = tgt_bval;
+            json.Parameters.target_bval = tgt_bval;
 
             par.bv_thresh=1;
             tgt_thresh = GiveValueForName(coptions,'target_bval_tol');
             if(~isempty(tgt_thresh))
                 par.bv_thresh = (tgt_thresh);
             end
-            json.bv_thresh = tgt_thresh;
+            json.Parameters.bv_thresh = tgt_thresh;
 
             par.method = 2;
             tgt_method = GiveValueForName(coptions,'pol_degree');
             if(~isempty(tgt_method))
                 par.method = (tgt_method);
             end
-            json.method = tgt_method;
+            json.Parameters.method = tgt_method;
 
             par.masking.do_it = 0;
             tgt_masking = GiveValueForName(coptions,'masking');
             if(~isempty(tgt_masking))
                 par.tgt_masking = (tgt_masking);
             end
-            json.masking = tgt_masking;
+            json.Parameters.masking = tgt_masking;
 
             par.show_summ_plot = 1;
             par.suff = '_sdc';
@@ -413,16 +414,16 @@ classdef MRTQuant < handle
 
             param{1} = par;
             param{1}.f_in_nii = file_in;
-            param{1}.f_in_txt = [file_in(1:end-4) '.txt'];
+            param{1}.f_in_txt = [MRTQuant.NiiBaseName(file_in) '.txt'];
             param{1}.f_out_nii = file_out;
-            param{1}.f_out_txt = [file_out(1:end-4) '.txt'];
+            param{1}.f_out_txt = [MRTQuant.NiiBaseName(file_out) '.txt'];
 
             json.ReferenceFile = file_in;
             json.ProcessingType = 'Preprocessing';
 
             EDTI_Library.E_DTI_signal_drift_correction(param{1});
 
-            NiftiIO_basic.WriteJSONDescription('output',file_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',file_out,'props',json);
         end
 
         function FlipPermuteSpatialDimensions(varargin)
@@ -458,8 +459,8 @@ classdef MRTQuant < handle
                 params.flip = tgt_flip;
             end
 
-            json.permute = params.permute;
-            json.flip = params.permute;
+            json.Parameters.permute = params.permute;
+            json.Parameters.flip = params.permute;
 
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
@@ -471,17 +472,17 @@ classdef MRTQuant < handle
 
             file_out = GiveValueForName(coptions,'output');
             if(isempty(file_out))
-                file_out = [file_in(1:end-4) '_FP.nii'];
+                file_out = [MRTQuant.NiiBaseName(file_in) '_FP' MRTQuant.NiiOutputExt(file_in)];
             end
 
             params.force_voxel_size = [];
             EDTI_Library.E_DTI_flip_permute_nii_file_exe(file_in,params,file_out);
 
-            if(exist([file_in(1:end-4) '.txt'],'file'))
-                copyfile([file_in(1:end-4) '.txt'],[file_out(1:end-4) '.txt']);
+            if(exist([MRTQuant.NiiBaseName(file_in) '.txt'],'file'))
+                copyfile([MRTQuant.NiiBaseName(file_in) '.txt'],[MRTQuant.NiiBaseName(file_out) '.txt']);
             end
 
-            NiftiIO_basic.WriteJSONDescription('output',file_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',file_out,'props',json);
         end
 
         function ResampleDataSpatially(varargin)
@@ -507,7 +508,7 @@ classdef MRTQuant < handle
             if(isempty(tgt_res))
                 error('Missing mandatory parameter tgt_res');
             end
-            json.tgt_res = tgt_res;
+            json.Parameters.tgt_res = tgt_res;
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 error('Missing mandatory parameter nii_file');
@@ -517,7 +518,7 @@ classdef MRTQuant < handle
 
             file_out = GiveValueForName(coptions,'output');
             if(isempty(file_out))
-                file_out = [file_in(1:end-4) '_resampled.nii'];
+                file_out = [MRTQuant.NiiBaseName(file_in) '_resampled' MRTQuant.NiiOutputExt(file_in)];
             end
 
             method = GiveValueForName(coptions,'method');
@@ -535,11 +536,11 @@ classdef MRTQuant < handle
 
             MRTQuant.WriteNifti(data,file_out);
 
-            if(exist([file_in(1:end-4) '.txt'],'file'))
-                copyfile([file_in(1:end-4) '.txt'],[file_out(1:end-4) '.txt']);
+            if(exist([MRTQuant.NiiBaseName(file_in) '.txt'],'file'))
+                copyfile([MRTQuant.NiiBaseName(file_in) '.txt'],[MRTQuant.NiiBaseName(file_out) '.txt']);
             end
 
-            NiftiIO_basic.WriteJSONDescription('output',file_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',file_out,'props',json);
         end
 
         function PerformDTI_DKIFit(varargin)
@@ -605,21 +606,21 @@ classdef MRTQuant < handle
                 delete_temp_dir = false;
                 txtfile = GiveValueForName(coptions,'txt_file');
                 if(isempty(txtfile))
-                    txtfile = [file_in(1:end-4) '.txt'];
+                    txtfile = [MRTQuant.NiiBaseName(file_in) '.txt'];
                 end
             end
 
             json.ReferenceFile = file_in;
             json.ProcessingType = 'Quantification';
 
-            json.txt_file = txtfile;
+            json.Parameters.txt_file = txtfile;
 
             mk_curve_fit = GiveValueForName(coptions,'mk_curve');
             if(isempty(mk_curve_fit))
                 mk_curve_fit = 0;
             end
 
-            json.mk_curve_fit = mk_curve_fit;
+            json.Parameters.mk_curve_fit = mk_curve_fit;
 
             gmat = load(txtfile);
             bvals = sum(gmat(:,[1 4 6]),2);
@@ -635,7 +636,7 @@ classdef MRTQuant < handle
                 dki_fit = 0;
             end
 
-            json.dki_fit = dki_fit;
+            json.Parameters.dki_fit = dki_fit;
 
             option_value = GiveValueForName(coptions,'grad_perm');
             if(~isempty(option_value))
@@ -672,7 +673,7 @@ classdef MRTQuant < handle
                 fit_mode = 'ols';
             end
 
-            json.fit_mode = fit_mode;
+            json.Parameters.fit_mode = fit_mode;
 
             option_value = GiveValueForName(coptions,'dki_constraints');
             if(~isempty(option_value))
@@ -687,13 +688,13 @@ classdef MRTQuant < handle
                 dki_constraints = [-Inf Inf];
             end
 
-            json.dki_constraints = dki_constraints;
+            json.Parameters.dki_constraints = dki_constraints;
 
             option_value = GiveValueForName(coptions,'output');
             if(~isempty(option_value))
                 out_name = option_value;
             else
-                out_name = [file_in(1:end-4) '.mat'];
+                out_name = [MRTQuant.NiiBaseName(file_in) '.mat'];
             end
 
             option_value = GiveValueForName(coptions,'rekindle_kappa');
@@ -706,7 +707,7 @@ classdef MRTQuant < handle
             option_value = GiveValueForName(coptions,'mask_file');
             if(~isempty(option_value))
                 Mask_par = option_value;
-                json.mask_file = Mask_par;
+                json.Parameters.mask_file = Mask_par;
             else
                 if(isfield(MRIToolkit,'EDTI_settings') && ...
                         isfield(MRIToolkit.EDTI_settings,'Mask_par'))
@@ -720,11 +721,12 @@ classdef MRTQuant < handle
                 end
             end
 
+            file_in_temp = '';
             if(grad_header == 0 && grad_conform == 0)
                 % First, make sure the image conforms to our internal
-                % reference  
+                % reference (temporary copy, deleted at the end)
                 disp('Conforming data to reference space');
-                file_in_temp = strrep(file_in,'.nii','_FPtemp.nii');
+                file_in_temp = [tempname '_FPtemp.nii'];
                 [cp,cs] = MRTQuant.ConformSpatialDimensions('nii_file',file_in,...
                     'output',file_in_temp);    
                 file_in = file_in_temp;
@@ -781,9 +783,9 @@ classdef MRTQuant < handle
                 flip = -2;
             end
 
-            json.grad_flip = flip;
-            json.grad_perm = perm;
-            json.rekindle_kappa = rekindle_kappa;
+            json.Parameters.grad_flip = flip;
+            json.Parameters.grad_perm = perm;
+            json.Parameters.rekindle_kappa = rekindle_kappa;
 
             EDTI_Library.E_DTI_model_fit(file_in,txtfile,out_name,Mask_par,perm,flip, fit_mode,dki_fit, dki_constraints, rekindle_kappa);
             % MRT_Library.E_DTI_model_fit(file_in,txtfile,out_name,Mask_par,perm,flip,
@@ -800,8 +802,16 @@ classdef MRTQuant < handle
             orig_hdr = data.hdr;
             save(out_name,'-append','orig_hdr');
             
-            NiftiIO_basic.WriteJSONDescription('output',out_name(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',out_name,'props',json);
 
+            if(~isempty(file_in_temp))
+                temp_base = MRTQuant.NiiBaseName(file_in_temp);
+                for ext = {'.nii','.nii.gz','.json'}
+                    if(exist([temp_base ext{1}],'file') == 2)
+                        delete([temp_base ext{1}]);
+                    end
+                end
+            end
             if(delete_temp_dir == true)
                 rmdir(temp_folder,'s');
             end
@@ -835,7 +845,7 @@ classdef MRTQuant < handle
             json.ProcessingType = 'Quantification';
 
             mkcurve_fit_mat(file_in,file_out);
-            NiftiIO_basic.WriteJSONDescription('output',file_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',file_out,'props',json);
         end
 
         function PerformDTIBased_FiberTracking(varargin)
@@ -893,9 +903,6 @@ classdef MRTQuant < handle
                 has_dki = 1;
             end
 
-            DTI_extensions = {'FA','MD','L1','RD','FE','FEFA','DT'};
-            DKI_extensions = {'MK','AK','RK','KA'};
-
             if(orig_header == 0)
                 % The original function saves "normalized headers"
                 EDTI_Library.E_DTI_Convert_mat_2_nii(mat_file_in,fp,CLL(list2export));
@@ -938,35 +945,102 @@ classdef MRTQuant < handle
             json.ReferenceFile = mat_file_in;
             json.ProcessingType = 'Metric';
 
-            for metric_id=1:length(DTI_extensions)
-                json.MetricDescription = CLL{metric_id};
-                NiftiIO_basic.WriteJSONDescription('output',fullfile(fp,[fn '_' DTI_extensions{metric_id}]),'props',json);
-            end
-            if(has_dki == 1 && nargin > 1 && dki_export == 1)
-                for metric_id=1:length(DKI_extensions)
-                    json.MetricDescription = CLL{metric_id+length(DTI_extensions)};
-                    NiftiIO_basic.WriteJSONDescription('output',fullfile(fp,[fn '_' DKI_extensions{metric_id}]),'props',json);
+            % One sidecar per exported metric, named as the metric file
+            % (e.g. _FA.nii, _FA_abs_FE.nii), from the list of metrics
+            for metric_id=list2export
+                if(metric_id >= 46 && has_dki == 0)
+                    continue % kurtosis metrics are only exported if available
                 end
+                suffix = regexp(CLL{metric_id},'''(_\w+)\.nii''','tokens','once');
+                json.MetricDescription = CLL{metric_id};
+                NiftiIO_basic.WriteJSONDescription('output',fullfile(fp,[fn suffix{1}]),'props',json);
+            end
+            if(exist(MRTQuant.FindNii(fullfile(fp,[fn '_DTmrtrix.nii'])),'file') == 2)
+                json.MetricDescription = 'Diffusion tensor in MRtrix format (Dxx Dyy Dzz Dxy Dxz Dyz)';
+                NiftiIO_basic.WriteJSONDescription('output',fullfile(fp,[fn '_DTmrtrix']),'props',json);
             end
         end
 
         function EnforceJSON(true_or_false)
-            % Set a global flag which will force all functions to save
-            % a descriptive .JSON file associated to the processing.
+            % Enables (true, default) or disables (false) the .json
+            % sidecar that MRIToolkit functions write next to each output,
+            % describing the function, its parameters and the input file.
+            % The setting is global and lasts for the MATLAB session.
+            % Example: MRTQuant.EnforceJSON(false)
             global MRIToolkit;
             MRIToolkit.EnforceJSON = true_or_false;
         end
 
         function EnforceNiiGz(true_or_false)
-            % Set a global flag which will force all functions to save
-            % compressed niftis.
+            % Enables (true) or disables (false, default) compressed
+            % NIfTI (.nii.gz) outputs. Output names given explicitly are
+            % always used as they are: this setting applies to outputs
+            % whose extension is chosen by MRIToolkit (e.g. a .nii output
+            % name or an output prefix). Outputs derived from a .nii.gz
+            % input are compressed too. Inputs can always be either .nii
+            % or .nii.gz. The setting is global and lasts for the MATLAB
+            % session. Example: MRTQuant.EnforceNiiGz(true)
             global MRIToolkit;
             MRIToolkit.EnforceNiiGz = true_or_false;
         end
 
+        function [base, ext] = NiiBaseName(file_name)
+            % Splits a NIfTI file name into its name without extension and
+            % its extension (.nii, .nii.gz or '' if neither).
+            % Example: [base,ext] = MRTQuant.NiiBaseName('dwi.nii.gz')
+            % returns base = 'dwi', ext = '.nii.gz'
+            file_name = char(file_name);
+            tok = regexp(file_name,'^(.*?)(\.nii(\.gz)?)$','tokens','once','ignorecase');
+            if(isempty(tok))
+                base = file_name;
+                ext = '';
+            else
+                base = tok{1};
+                ext = tok{2};
+            end
+        end
+
+        function file_name = FindNii(file_name)
+            % Returns the existing NIfTI file matching file_name, which can
+            % be given with extension .nii, .nii.gz or without extension.
+            % If no file exists, file_name is returned unchanged.
+            % Example: f = MRTQuant.FindNii('dwi.nii') returns 'dwi.nii.gz'
+            % if only the compressed file exists
+            file_name = char(file_name);
+            if(exist(file_name,'file') == 2)
+                return
+            end
+            base = MRTQuant.NiiBaseName(file_name);
+            for ext = {'.nii','.nii.gz'}
+                if(exist([base ext{1}],'file') == 2)
+                    file_name = [base ext{1}];
+                    return
+                end
+            end
+        end
+
+        function ext = NiiOutputExt(reference_file)
+            % Returns the extension ('.nii' or '.nii.gz') for an output
+            % whose name is chosen by MRIToolkit: '.nii.gz' if
+            % MRTQuant.EnforceNiiGz is enabled or if reference_file (e.g.
+            % the input, optional) is a .nii.gz file, '.nii' otherwise.
+            global MRIToolkit;
+            ext = '.nii';
+            if(isfield(MRIToolkit,'EnforceNiiGz') && MRIToolkit.EnforceNiiGz > 0)
+                ext = '.nii.gz';
+            elseif(nargin > 0 && ~isempty(reference_file))
+                [~,rext] = MRTQuant.NiiBaseName(reference_file);
+                if(strcmpi(rext,'.nii.gz'))
+                    ext = '.nii.gz';
+                end
+            end
+        end
+
         function ReplaceInvalidKurtosisPoints(true_or_false)
-            % Sets a global flag which enables the replace of clearly bad
-            % points (kurtosis < 0 or kurtosis >> 10) in the DKI fit.
+            % Enables (true) or disables (false) the replacement of clearly
+            % invalid kurtosis values (kurtosis < 0 or >> 10) in the DKI fit
+            % (PerformDTI_DKIFit). The setting is global and lasts for the
+            % MATLAB session. Example: MRTQuant.ReplaceInvalidKurtosisPoints(true)
             global MRIToolkit;
             MRIToolkit.DKI_cleanup = true_or_false;
         end
@@ -1059,7 +1133,8 @@ classdef MRTQuant < handle
             % and converts it to .nii/.bval/.bvec
             % Input arguments:
             % mat_file: the .mat file to import
-            % output: the output prefix (adds .nii/.bval/.bvec)
+            % output: the output prefix (adds .nii/.bval/.bvec). A .nii or
+            %   .nii.gz output name can also be given.
             % repol: 0 (default) or 1. Replace outliers with fitted datapoints using DTI/DKI
             if(isempty(varargin))
                 my_help('MRTQuant.EDTI_Data_2_Nii');
@@ -1082,8 +1157,13 @@ classdef MRTQuant < handle
                 repol = 0;
             end            
 
+            [output,out_ext] = MRTQuant.NiiBaseName(output);
+            if(isempty(out_ext))
+                out_ext = MRTQuant.NiiOutputExt();
+            end
+
             mrt_data = MRTQuant.EDTI_Data_2_MRIToolkit('mat_file',file_in,'no_preproc',1,'repol',repol);
-            MRTQuant.WriteNifti(mrt_data,[output '.nii']);
+            MRTQuant.WriteNifti(mrt_data,[output out_ext]);
 
             bval = mrt_data.bvals';
             bvec = mrt_data.bvecs';
@@ -1103,6 +1183,12 @@ classdef MRTQuant < handle
             end
             fclose(fb);
 
+            json.CallFunction = 'MRTQuant.EDTI_Data_2_Nii';
+            json.Description = my_help('MRTQuant.EDTI_Data_2_Nii');
+            json.ReferenceFile = file_in;
+            json.ProcessingType = 'Conversion';
+            json.Parameters.repol = repol;
+            NiftiIO_basic.WriteJSONDescription('output',[output out_ext],'props',json);
         end
 
         function PerformMocoEPI(varargin)
@@ -1355,9 +1441,9 @@ classdef MRTQuant < handle
 
             MRTQuant.EnforceNiiGz(enforce_niigz);
 
-            json.parameters = par;
+            json.Parameters = par;
             [~,filename] = fileparts(file_in);
-            out_name = fullfile(out_folder,[filename(1:end-4) '_MD_C_trafo']);
+            out_name = fullfile(out_folder,[filename '_MD_C_trafo']);
             NiftiIO_basic.WriteJSONDescription('output',out_name,'props',json);
 
             disp('Processing finished!')
@@ -1513,9 +1599,7 @@ classdef MRTQuant < handle
                 % Run topup first
                 % Prepare the b = 0s/mm2 images
 
-                bval_reverse_file = strrep(topup_nii,'.nii.gz','.nii');
-                bval_reverse_file = strrep(bval_reverse_file,'.nii','.bval');
-                bval_reverse_file = strrep(bval_reverse_file,'.nii','.bval');
+                bval_reverse_file = [MRTQuant.NiiBaseName(topup_nii) '.bval'];
                 if(exist(bval_reverse_file,'file') < 1)
                     disp(['Cannot find a .bval file corresponding to ' topup_nii '(same name but different extension)']);
                     warning(['Assuming all content of ' topup_nii ' are b0s. Please double check!']);
@@ -1674,13 +1758,8 @@ classdef MRTQuant < handle
             system(cmd);
 
             % Copy results
-            if(contains(output,'.nii'))
-                if(~contains(output,'.gz'))
-                    output = [output '.gz'];
-                end
-            else
-                output = [output '.nii.gz'];
-            end
+            % eddy writes .nii.gz
+            output = [MRTQuant.NiiBaseName(output) '.nii.gz'];
             if(exist(fullfile(temp_direc,'eddy_corrected.nii.gz'),'file') < 1)
                 cmd = strrep(cmd,';eddy ',';eddy_openmp ');
                 system(cmd);
@@ -1706,13 +1785,10 @@ classdef MRTQuant < handle
             % Delete temporary folders
             rmdir(temp_direc,'s');
 
-            json.Topup = topup_nii;
-            json.TopupDir = topup_dir;
-            json.base_cmd = base_cmd;
-            [out_folder,filename] = fileparts(nii_file);
-            filename = strrep(filename,'.nii','');
-            out_name = fullfile(out_folder,[filename '_MD_C_trafo']);
-            NiftiIO_basic.WriteJSONDescription('output',out_name,'props',json);
+            json.Parameters.Topup = topup_nii;
+            json.Parameters.TopupDir = topup_dir;
+            json.Parameters.base_cmd = base_cmd;
+            NiftiIO_basic.WriteJSONDescription('output',output,'props',json);
 
             disp('Processing finished!')
         end
@@ -1751,7 +1827,7 @@ classdef MRTQuant < handle
             if(isempty(bvals_list))
                 error('Need to specify the bvals to keep');
             end
-            json.bvals_list = bvals_list;
+            json.Parameters.bvals_list = bvals_list;
 
             outname = GiveValueForName(coptions,'output');
             if(isempty(outname))
@@ -1769,12 +1845,12 @@ classdef MRTQuant < handle
                 VD = dta.VDims;
             else
                 [data,VD] = EDTI_Library.E_DTI_read_nifti_file(file_in);
-                if(exist([file_in(1:end-4) '.bval'],'file'))
-                    bval = load([file_in(1:end-4) '.bval']);
-                    bvec = load([file_in(1:end-4) '.bvec']);
+                if(exist([MRTQuant.NiiBaseName(file_in) '.bval'],'file'))
+                    bval = load([MRTQuant.NiiBaseName(file_in) '.bval']);
+                    bvec = load([MRTQuant.NiiBaseName(file_in) '.bvec']);
                 else
                     use_txt = 1;
-                    bmat = load([file_in(1:end-4) '.txt']);
+                    bmat = load([MRTQuant.NiiBaseName(file_in) '.txt']);
                     [bval,~] = MRTQuant.bval_bvec_from_b_Matrix(bmat);
                 end
             end
@@ -1791,15 +1867,15 @@ classdef MRTQuant < handle
             bval = bval(IX);
             if(use_txt == 1)
                 bmat = bmat(IX,:);
-                save([outname(1:end-4) '.txt'],'bmat','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.txt'],'bmat','-ascii');
             else
                 bvec = bvec(:,IX);
-                save([outname(1:end-4) '.bvec'],'bvec','-ascii');
-                save([outname(1:end-4) '.bval'],'bval','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.bvec'],'bvec','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.bval'],'bval','-ascii');
             end
             EDTI_Library.E_DTI_write_nifti_file(data,VD,outname);
 
-            NiftiIO_basic.WriteJSONDescription('output',outname(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',outname,'props',json);
         end
 
         function ConcatenateVolumes(varargin)
@@ -1907,22 +1983,16 @@ classdef MRTQuant < handle
             end
 
             MRTQuant.WriteNifti(final_vol,outname,0);
+            out_base = MRTQuant.NiiBaseName(outname);
             if(use_txt_or_bvalbvec == 1)
-                outname = strrep(outname,'.nii.gz','.txt');
-                outname = strrep(outname,'.nii','.txt');
-                save(outname,'final_txt','-ascii');
-                outname = strrep(outname,'.txt','');
+                save([out_base '.txt'],'final_txt','-ascii');
             else
-                outname = strrep(outname,'.nii.gz','.nii');
-                outname = strrep(outname,'.nii','.bval');
                 bv = final_bv(:,end)';
-                save(outname,'bv','-ascii');
-                outname = strrep(outname,'.bval','.bvec');
+                save([out_base '.bval'],'bv','-ascii');
                 bv = final_bv(:,1:3)';
-                save(outname,'bv','-ascii');
-                outname = strrep(outname,'.bvec','');
+                save([out_base '.bvec'],'bv','-ascii');
             end
-            NiftiIO_basic.WriteJSONDescription('output',outname(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',outname,'props',json);
         end
 
         function SelectVolumesWithIndices(varargin)
@@ -1962,7 +2032,7 @@ classdef MRTQuant < handle
             if(isempty(indices_list))
                 error('Need to specify the indices to select');
             end
-            json.indices_list = indices_list;
+            json.Parameters.indices_list = indices_list;
 
             outname = GiveValueForName(coptions,'output');
             if(isempty(outname))
@@ -1971,12 +2041,12 @@ classdef MRTQuant < handle
 
             use_txt = 0;
             if(using_nii == 1)
-                if(exist([file_in(1:end-4) '.bval'],'file'))
-                    bval = load([file_in(1:end-4) '.bval']);
-                    bvec = load([file_in(1:end-4) '.bvec']);
+                if(exist([MRTQuant.NiiBaseName(file_in) '.bval'],'file'))
+                    bval = load([MRTQuant.NiiBaseName(file_in) '.bval']);
+                    bvec = load([MRTQuant.NiiBaseName(file_in) '.bvec']);
                 else
                     use_txt = 1;
-                    bmat = load([file_in(1:end-4) '.txt']);
+                    bmat = load([MRTQuant.NiiBaseName(file_in) '.txt']);
                     [bval,bvec] = MRTQuant.bval_bvec_from_b_Matrix(bmat);
                     bval = bval';
                     bvec = bvec';
@@ -2000,14 +2070,14 @@ classdef MRTQuant < handle
             bvec = bvec(:,IX);
             if(use_txt == 1)
                 bmat = bmat(IX,:);
-                save([outname(1:end-4) '.txt'],'bmat','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.txt'],'bmat','-ascii');
             else
-                save([outname(1:end-4) '.bvec'],'bvec','-ascii');
-                save([outname(1:end-4) '.bval'],'bval','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.bvec'],'bvec','-ascii');
+                save([MRTQuant.NiiBaseName(outname) '.bval'],'bval','-ascii');
             end
             EDTI_Library.E_DTI_write_nifti_file(data,VD,outname);
 
-            NiftiIO_basic.WriteJSONDescription('output',outname(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',outname,'props',json);
         end
 
         function [nrb0s,nrdwis,b0s_indices,dwis_indices] = GetNumOfB0sDWIs(varargin)
@@ -2034,10 +2104,10 @@ classdef MRTQuant < handle
 
             file_in = GiveValueForName(coptions,'nii_file');
             if(~isempty(file_in))
-                if(exist([file_in(1:end-4) '.bval'],'file'))
-                    bvals = load([file_in(1:end-4) '.bval']);
+                if(exist([MRTQuant.NiiBaseName(file_in) '.bval'],'file'))
+                    bvals = load([MRTQuant.NiiBaseName(file_in) '.bval']);
                 else
-                    bvals = load([file_in(1:end-4) '.txt']);
+                    bvals = load([MRTQuant.NiiBaseName(file_in) '.txt']);
                     bvals = sum(bvals(:,[1 4 6]),2);
                 end
                 b0s_indices = find(bvals <= b0_tol);
@@ -2088,11 +2158,11 @@ classdef MRTQuant < handle
             end
             EDTI_Library.GibbsRingingCorrection(file_in,output);
 
-            if(exist([file_in(1:end-4) '.txt'],'file'))
-                copyfile([file_in(1:end-4) '.txt'],[output(1:end-4) '.txt']);
+            if(exist([MRTQuant.NiiBaseName(file_in) '.txt'],'file'))
+                copyfile([MRTQuant.NiiBaseName(file_in) '.txt'],[MRTQuant.NiiBaseName(output) '.txt']);
             end
 
-            NiftiIO_basic.WriteJSONDescription('output',output(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',output,'props',json);
         end
 
         function SortNiiWRTbval(varargin)
@@ -2121,11 +2191,11 @@ classdef MRTQuant < handle
 
             bmat_file = GiveValueForName(coptions,'txt_file');
             if(isempty(bmat_file))
-                bmat_file = [file_in(1:end-4) '.txt'];
+                bmat_file = [MRTQuant.NiiBaseName(file_in) '.txt'];
             end
             output = GiveValueForName(coptions,'output');
             if(isempty(output))
-                output = [file_in(1:end-4) '_sorted.nii'];
+                output = [MRTQuant.NiiBaseName(file_in) '_sorted' MRTQuant.NiiOutputExt(file_in)];
             end
 
             data = MRTQuant.LoadNifti(file_in);
@@ -2139,20 +2209,20 @@ classdef MRTQuant < handle
                 bvals = sum(bmat(:,[1 4 6]),2);
                 [~,IX] = sort(bvals,'ascend');
                 bmat = bmat(IX,:);
-                save([output(1:end-4) '.txt'],'bmat','-ascii');
+                save([MRTQuant.NiiBaseName(output) '.txt'],'bmat','-ascii');
             else
-                bvals = load([file_in(1:end-4) '.bval']);
-                bvecs = load([file_in(1:end-4) '.bvec']);
+                bvals = load([MRTQuant.NiiBaseName(file_in) '.bval']);
+                bvecs = load([MRTQuant.NiiBaseName(file_in) '.bvec']);
                 [bvals,IX] = sort(bvals,'ascend');
                 bvecs = bvecs(:,IX);
-                save([output(1:end-4) '.bval'],'bvals','-ascii');
-                save([output(1:end-4) '.bvec'],'bvecs','-ascii');
+                save([MRTQuant.NiiBaseName(output) '.bval'],'bvals','-ascii');
+                save([MRTQuant.NiiBaseName(output) '.bvec'],'bvecs','-ascii');
             end
 
             data.img = data.img(:,:,:,IX);
             MRTQuant.WriteNifti(data,output);
 
-            NiftiIO_basic.WriteJSONDescription('output',output(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',output,'props',json);
         end
 
         function DiscardEmptyVolumes(varargin)
@@ -2197,12 +2267,12 @@ classdef MRTQuant < handle
                 data.img(:,:,:,BI == 1) = [];
                 if(~isempty(bmat))
                     bmat(BI == 1,:) = [];
-                    save([output(1:end-4) '.txt'],'bmat','-ascii');
+                    save([MRTQuant.NiiBaseName(output) '.txt'],'bmat','-ascii');
                 end
                 MRTQuant.WriteNifti(data,output);
             end
 
-            NiftiIO_basic.WriteJSONDescription('output',output(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',output,'props',json);
         end
 
         function res = AverageNormalizedResiduals(varargin)
@@ -2294,12 +2364,12 @@ classdef MRTQuant < handle
 
             bval_file = GiveValueForName(coptions,'bval_file');
             if(isempty(bval_file))
-                bval_file = [file_in(1:end-4) '.bval'];
+                bval_file = [MRTQuant.NiiBaseName(file_in) '.bval'];
             end
 
             bvec_file = GiveValueForName(coptions,'bvec_file');
             if(isempty(bvec_file))
-                bvec_file = [file_in(1:end-4) '.bvec'];
+                bvec_file = [MRTQuant.NiiBaseName(file_in) '.bvec'];
             end
 
             option_value = GiveValueForName(coptions,'grad_perm');
@@ -2491,12 +2561,22 @@ classdef MRTQuant < handle
             end
                 
             if(nargin > 1)
+                % Outputs follow the compression of the input (or EnforceNiiGz)
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                out_files = {[save_prefix '_denoised' out_ext], [save_prefix '_noisemap' out_ext]};
                 OUT.VD = vol.VD;
                 OUT.img = DataRecon(ms2+1:end-ms2,ms2+1:end-ms2,ms2+1:end-ms2,:);
-                MRTQuant.WriteNifti(OUT,[save_prefix '_denoised.nii']);
+                MRTQuant.WriteNifti(OUT,out_files{1});
                 OUT.img = noise_map(ms2+1:end-ms2,ms2+1:end-ms2,ms2+1:end-ms2);
-                MRTQuant.WriteNifti(OUT,[save_prefix '_noisemap.nii']);
+                MRTQuant.WriteNifti(OUT,out_files{2});
                 %                 E_DTI_write_nifti_file(components,VD,[save_prefix '_ncomponents.nii']);
+
+                json.CallFunction = 'MRTQuant.PerformMPPCADenoising';
+                json.Description = my_help('MRTQuant.PerformMPPCADenoising');
+                json.ReferenceFile = data_name;
+                json.ProcessingType = 'Preprocessing';
+                json.Parameters.window_size = default_extent;
+                NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
             end
 
             disp(['Elapsed time ' num2str(t)]);
@@ -2720,6 +2800,16 @@ classdef MRTQuant < handle
 
             GMMBatch_NMRBiomed_fitscript_clean(parameters)
 
+            json.CallFunction = 'MRTQuant.PerformSpectralDeconvolution';
+            json.Description = my_help('MRTQuant.PerformSpectralDeconvolution');
+            if(~isempty(mat_file))
+                json.ReferenceFile = mat_file;
+            else
+                json.ReferenceFile = data_name;
+            end
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            NiftiIO_basic.WriteJSONDescription('output',strcat(output_prefix,{'_NG','_f','_D'}),'props',json);
         end
 
         function PerformSegmentedIVIMFit2comp(varargin)
@@ -2822,20 +2912,40 @@ classdef MRTQuant < handle
                 data = QuickGeoAverage(data);
             end
 
+            % Outputs follow the compression of the input (or EnforceNiiGz)
+            if(exist('data_name','var') && ~isempty(data_name))
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                json.ReferenceFile = data_name;
+            else
+                out_ext = MRTQuant.NiiOutputExt();
+                json.ReferenceFile = mat_name;
+            end
+            json.CallFunction = 'MRTQuant.PerformSegmentedIVIMFit2comp';
+            json.Description = my_help('MRTQuant.PerformSegmentedIVIMFit2comp');
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            out_files = {};
+
             if(fit_dt == 0)
                 [Dhigh,Dlow,f] = SegmentedIVIMFit2Comp(data,parameters);
-                MRTQuant.WriteNifti(Dhigh,[output_prefix '_Dhigh.nii']);
+                out_files{end+1} = [output_prefix '_Dhigh' out_ext];
+                MRTQuant.WriteNifti(Dhigh,out_files{end});
             else
                 [DT,Dlow,f] = SegmentedIVIMFit2Comp_DT(data,parameters);
                 [~, FA, ~, ~, eigval] = EDTI_Library.E_DTI_eigensystem_analytic(EDTI_Library.E_DTI_DWI_mat2cell(DT.img));
                 out_nii = f;
                 out_nii.img = FA;
-                MRTQuant.WriteNifti(out_nii,[output_prefix '_FA.nii']);
+                out_files{end+1} = [output_prefix '_FA' out_ext];
+                MRTQuant.WriteNifti(out_nii,out_files{end});
                 out_nii.img = mean(eigval,4);
-                MRTQuant.WriteNifti(out_nii,[output_prefix '_MD.nii']);
+                out_files{end+1} = [output_prefix '_MD' out_ext];
+                MRTQuant.WriteNifti(out_nii,out_files{end});
             end
-            MRTQuant.WriteNifti(f,[output_prefix '_fivim.nii']);
-            MRTQuant.WriteNifti(Dlow,[output_prefix '_Dstar.nii']);
+            out_files{end+1} = [output_prefix '_fivim' out_ext];
+            MRTQuant.WriteNifti(f,out_files{end});
+            out_files{end+1} = [output_prefix '_Dstar' out_ext];
+            MRTQuant.WriteNifti(Dlow,out_files{end});
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end
 
         function PerformFW_Fit(varargin)
@@ -2931,20 +3041,38 @@ classdef MRTQuant < handle
                 data = QuickGeoAverage(data);
             end
 
+            % Outputs follow the compression of the input (or EnforceNiiGz)
+            if(exist('data_name','var') && ~isempty(data_name))
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                json.ReferenceFile = data_name;
+            else
+                out_ext = MRTQuant.NiiOutputExt();
+                json.ReferenceFile = mat_name;
+            end
+            json.CallFunction = 'MRTQuant.PerformFW_Fit';
+            json.Description = my_help('MRTQuant.PerformFW_Fit');
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            out_files = {};
+
             [Dhigh,f,S0] = FWFit2Comp(data,parameters);
 
-            MRTQuant.WriteNifti(f,[output_prefix '_ffw.nii']);
-            MRTQuant.WriteNifti(Dhigh,[output_prefix '_Dhigh.nii']);
+            out_files{end+1} = [output_prefix '_ffw' out_ext];
+            MRTQuant.WriteNifti(f,out_files{end});
+            out_files{end+1} = [output_prefix '_Dhigh' out_ext];
+            MRTQuant.WriteNifti(Dhigh,out_files{end});
 
             if(correct_data == 1)
                 for ij=1:size(data.img,4)
                     data.img(:,:,:,ij) = max(data.img(:,:,:,ij) - S0.img.*f.img.*exp(-3e-3*data.bvals(ij)),0);
                 end
-                MRTQuant.WriteNifti(data,[output_prefix '_FWcorrected.nii']);
+                out_files{end+1} = [output_prefix '_FWcorrected' out_ext];
+                MRTQuant.WriteNifti(data,out_files{end});
                 bmat = MRTQuant.b_Matrix_from_bval_bvec('bval',data.bvals,'bvec',data.bvecs);
                 save([output_prefix '_FWcorrected.txt'],'bmat','-ascii');
             end
 
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end
 
         function PerformTensorFW_Fit(varargin)
@@ -3029,25 +3157,45 @@ classdef MRTQuant < handle
                 correct_data = 0;
             end
 
+            % Outputs follow the compression of the input (or EnforceNiiGz)
+            if(exist('data_name','var') && ~isempty(data_name))
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                json.ReferenceFile = data_name;
+            else
+                out_ext = MRTQuant.NiiOutputExt();
+                json.ReferenceFile = mat_name;
+            end
+            json.CallFunction = 'MRTQuant.PerformTensorFW_Fit';
+            json.Description = my_help('MRTQuant.PerformTensorFW_Fit');
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            out_files = {};
+
             [Dt,f,S0] = TensorFWFit2Comp(data,parameters);
             [~, FA, ~, ~, eigval] = EDTI_Library.E_DTI_eigensystem_analytic(EDTI_Library.E_DTI_DWI_mat2cell(Dt.img));
 
-            MRTQuant.WriteNifti(f,[output_prefix '_ffw.nii']);
-            MRTQuant.WriteNifti(Dt,[output_prefix '_Dt.nii']);
+            out_files{end+1} = [output_prefix '_ffw' out_ext];
+            MRTQuant.WriteNifti(f,out_files{end});
+            out_files{end+1} = [output_prefix '_Dt' out_ext];
+            MRTQuant.WriteNifti(Dt,out_files{end});
             Dt.img = FA;
-            MRTQuant.WriteNifti(Dt,[output_prefix '_FA.nii']);
+            out_files{end+1} = [output_prefix '_FA' out_ext];
+            MRTQuant.WriteNifti(Dt,out_files{end});
             Dt.img = mean(eigval,4);
-            MRTQuant.WriteNifti(Dt,[output_prefix '_MD.nii']);
+            out_files{end+1} = [output_prefix '_MD' out_ext];
+            MRTQuant.WriteNifti(Dt,out_files{end});
 
             if(correct_data == 1)
                 for ij=1:size(data.img,4)
                     data.img(:,:,:,ij) = max(data.img(:,:,:,ij) - S0.img.*f.img.*exp(-3e-3*data.bvals(ij)),0);
                 end
-                MRTQuant.WriteNifti(data,[output_prefix '_FWcorrected.nii']);
+                out_files{end+1} = [output_prefix '_FWcorrected' out_ext];
+                MRTQuant.WriteNifti(data,out_files{end});
                 bmat = MRTQuant.b_Matrix_from_bval_bvec('bval',data.bvals,'bvec',data.bvecs);
                 save([output_prefix '_FWcorrected.txt'],'bmat','-ascii');
             end
 
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end        
 
         function PerformIVIM_Fit(varargin)
@@ -3138,11 +3286,29 @@ classdef MRTQuant < handle
                 data = QuickGeoAverage(data);
             end
 
+            % Outputs follow the compression of the input (or EnforceNiiGz)
+            if(exist('data_name','var') && ~isempty(data_name))
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                json.ReferenceFile = data_name;
+            else
+                out_ext = MRTQuant.NiiOutputExt();
+                json.ReferenceFile = mat_name;
+            end
+            json.CallFunction = 'MRTQuant.PerformIVIM_Fit';
+            json.Description = my_help('MRTQuant.PerformIVIM_Fit');
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            out_files = {};
+
             [Dhigh,fivim,DStar] = IVIMFit2Comp(data,parameters);
 
-            MRTQuant.WriteNifti(fivim,[output_prefix '_fivim.nii']);
-            MRTQuant.WriteNifti(DStar,[output_prefix '_Dstar.nii']);
-            MRTQuant.WriteNifti(Dhigh,[output_prefix '_Dhigh.nii']);
+            out_files{end+1} = [output_prefix '_fivim' out_ext];
+            MRTQuant.WriteNifti(fivim,out_files{end});
+            out_files{end+1} = [output_prefix '_Dstar' out_ext];
+            MRTQuant.WriteNifti(DStar,out_files{end});
+            out_files{end+1} = [output_prefix '_Dhigh' out_ext];
+            MRTQuant.WriteNifti(Dhigh,out_files{end});
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end
 
         function PerformIVIM_FW_Fit(varargin)
@@ -3233,12 +3399,31 @@ classdef MRTQuant < handle
                 data = QuickGeoAverage(data);
             end
 
+            % Outputs follow the compression of the input (or EnforceNiiGz)
+            if(exist('data_name','var') && ~isempty(data_name))
+                out_ext = MRTQuant.NiiOutputExt(data_name);
+                json.ReferenceFile = data_name;
+            else
+                out_ext = MRTQuant.NiiOutputExt();
+                json.ReferenceFile = mat_name;
+            end
+            json.CallFunction = 'MRTQuant.PerformIVIM_FW_Fit';
+            json.Description = my_help('MRTQuant.PerformIVIM_FW_Fit');
+            json.ProcessingType = 'Quantification';
+            json.Parameters = parameters;
+            out_files = {};
+
             [Dhigh,Dlow,ffw,fivim] = IVIMFWFit3Comp(data,parameters);
 
-            MRTQuant.WriteNifti(ffw,[output_prefix '_ffw.nii']);
-            MRTQuant.WriteNifti(fivim,[output_prefix '_fivim.nii']);
-            MRTQuant.WriteNifti(Dlow,[output_prefix '_Dstar.nii']);
-            MRTQuant.WriteNifti(Dhigh,[output_prefix '_Dhigh.nii']);
+            out_files{end+1} = [output_prefix '_ffw' out_ext];
+            MRTQuant.WriteNifti(ffw,out_files{end});
+            out_files{end+1} = [output_prefix '_fivim' out_ext];
+            MRTQuant.WriteNifti(fivim,out_files{end});
+            out_files{end+1} = [output_prefix '_Dstar' out_ext];
+            MRTQuant.WriteNifti(Dlow,out_files{end});
+            out_files{end+1} = [output_prefix '_Dhigh' out_ext];
+            MRTQuant.WriteNifti(Dhigh,out_files{end});
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end
 
         function SNR = EstimateSNRWithB0s(varargin)

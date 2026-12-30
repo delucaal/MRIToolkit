@@ -1028,7 +1028,7 @@ classdef MRT_Library < handle
                 DensityMap = DensityMap/max(DensityMap(:));
                 DM.img = DensityMap;
                 DM.VD = VDims;
-                EDTI.WriteNifti(DM,out_file);
+                MRTQuant.WriteNifti(DM,out_file);
                 
             catch err
                 disp(err.message);
@@ -2967,11 +2967,7 @@ classdef MRT_Library < handle
         % NIFTI or from the companion .json
         % Also returns the flip/permute executed for conforming the data
         function [header,cp,cs] = RetrieveOriginalNIFTIHeader(nii_file)
-            try
-                hdr = load_untouch_header_only(nii_file);
-            catch
-                hdr = load_untouch_header_only([nii_file '.gz']);
-            end
+            hdr = load_untouch_header_only(MRTQuant.FindNii(nii_file));
             if(hdr.hist.qform_code == 0 && (contains(hdr.hist.descrip,'ExploreDTI') || ...
                     contains(hdr.hist.descrip,'MRIToolkit')))
                 % This NIFTI has been conformed and does not contain the
@@ -2979,7 +2975,7 @@ classdef MRT_Library < handle
                 % companion .json created from MRIToolkit (if available)
                 try
                     desc = NiftiIO_basic.ReadJSONDescription('json_file',...
-                        strrep(strrep(nii_file,'.gz',''),'.nii','.json'));
+                        [MRTQuant.NiiBaseName(nii_file) '.json']);
                     if(isfield(desc,'original_header'))
                         header = desc.original_header;
                         cp = desc.permute_order;
@@ -3040,7 +3036,7 @@ classdef MRT_Library < handle
                 if(isnan(cp))
                     % A conformation is likely needed
                     disp('Conforming the provided image');
-                    f_DWI = strrep(f_DWI_orig,'.nii','_FPtemp.nii');
+                    f_DWI = [MRTQuant.NiiBaseName(f_DWI_orig) '_FPtemp' MRTQuant.NiiOutputExt(f_DWI_orig)];
                     [cp,cs] = MRTQuant.ConformSpatialDimensions('nii_file',f_DWI_orig,...
                         'output',f_DWI);       
                 end
@@ -3049,10 +3045,8 @@ classdef MRT_Library < handle
             [DWI,VDims] = EDTI_Library.E_DTI_read_nifti_file(f_DWI);
             hdr = [];
             try
-                hdr = load_untouch_header_only(f_DWI_orig);
+                hdr = load_untouch_header_only(MRTQuant.FindNii(f_DWI_orig));
             catch
-                pf = dir([strrep(strrep(f_DWI_orig,'.nii',''),'.gz','') '.nii*']);
-                hdr = load_untouch_header_only(fullfile(pf.folder,pf.name));
             end
             
             b = textread(f_BM);

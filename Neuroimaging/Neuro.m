@@ -79,7 +79,7 @@ classdef Neuro < handle
             spm_jobman('run', matlabbatch);
             
             [fp,fn,ext] = fileparts(nii_file);
-            EDTI.FlipPermuteSpatialDimensions('nii_file',fullfile(fp,['w' fn '.nii']),'output',fullfile(fp,['w' fn '_FP.nii']),'flip',[0 1 0])
+            MRTQuant.FlipPermuteSpatialDimensions('nii_file',fullfile(fp,['w' fn '.nii']),'output',fullfile(fp,['w' fn '_FP.nii']),'flip',[0 1 0])
        end
        
        function SPMBiasFieldCorrection(varargin)

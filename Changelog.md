@@ -5,6 +5,24 @@ Unreleased:
   under-weighted the slices at the boundaries between workers. The result is
   now identical for any number of workers. Denoised data from earlier
   versions should be checked (number of slices) and re-processed if affected.
+- NIfTI files can be given as .nii or .nii.gz everywhere. Output names given
+  explicitly are used as they are; outputs named by MRIToolkit (prefixes,
+  defaults) are compressed if the input was, or with MRTQuant.EnforceNiiGz.
+  New helpers: MRTQuant.NiiBaseName, MRTQuant.FindNii, MRTQuant.NiiOutputExt.
+  Fixes SelectVolumesWithBvals/WithIndices and Gibbs ringing correction on
+  .nii.gz inputs, and "x.ni.json" sidecar names.
+- JSON sidecars: named after their output (x.nii.gz -> x.json) and with the
+  same fields everywhere (CallFunction, Description, ReferenceFile,
+  ProcessingType, Parameters). Method options are now under "Parameters"
+  (tracking options under "Parameters.Tracking"). New sidecars for MP-PCA
+  denoising, GRL/mFOD outputs, IVIM/free-water fits, spectral deconvolution,
+  RestoreSpatialDimensions, EDTI_Data_2_Nii, tract termination/filtering and
+  mrtd_preproc. MatMetrics2Nii sidecars now match the exported files and
+  describe the right metric.
+- Fix: the DTI/DKI fit no longer leaves a "_FPtemp" copy next to the input.
+- Fix: mrtd_preproc -out with a .nii extension produced "name..nii".
+- Documentation of the remaining public methods (NiftiIO_basic, MRTTrack
+  deconvolution object, masking and b-matrix helpers).
 
 New in this version [1.7]:
 - Initial support for calculating structural connectivity (based on tools from EDTI)

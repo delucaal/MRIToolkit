@@ -81,7 +81,11 @@ classdef MRTTrack < handle
         end
         
         function obj = setInnerShellWeighting(obj,weight)
-            %       % How the inner shells are weighted in the deconvolution (0-1)
+            % Sets how much the inner (lower b-value) shells are weighted in
+            % the deconvolution, from 0 (only the outermost shell is used)
+            % to 1 (all shells weighted equally). The outermost shell
+            % always has weight 1. Call after setData and after adding the
+            % response functions. Example: GRL.setInnerShellWeighting(0.2)
             obj.inner_shells_weight = weight;
             obj.shell_weight = zeros(size(obj.data.bvals));
             all_shells = (unique(obj.data.bvals));
@@ -110,9 +114,12 @@ classdef MRTTrack < handle
         end
         
         function boolean = isInitialized(obj)
-            % Returns true if everything is set properly and ready to go
+            % Returns true if the object is ready for PerformDeconv: data,
+            % at least one response function, a supported deconvolution
+            % method and, for dRL, the damping (see AutomaticDRLDamping)
+            % must be set.
             boolean = (obj.n_anisotropic + obj.n_isotropic ~= 0) & ...
-                SphericalDeconvolution.isSupportedMethod(obj.deconv_method) & ~isempty(obj.data) & ...
+                MRTTrack.isSupportedMethod(obj.deconv_method) & ~isempty(obj.data) & ...
                 ~isempty(obj.LRKernel) & ~isempty(obj.HRKernel) & obj.nDirections > 0;
             if(strcmpi(obj.deconv_method,'dRL'))
                 boolean = boolean & obj.NN_L ~= 0 & obj.NN_H ~= 0;
@@ -149,8 +156,13 @@ classdef MRTTrack < handle
         end
         
         function obj = setData(obj,data)
-            % Sets the target data for deconvolution. Please use this function
-            % and do not assign the property directly.
+            % Sets the data to deconvolve, as a struct in the MRIToolkit
+            % format (fields img, VD, bvals, bvecs and optionally mask and
+            % hdr), e.g. from MRTTrack.LoadNiiBvalBvec or
+            % MRTQuant.EDTI_Data_2_MRIToolkit. Resets the response
+            % functions, so call it before adding them. Use this function
+            % rather than assigning the property directly.
+            % Example: GRL.setData(MRTQuant.EDTI_Data_2_MRIToolkit('mat_file','dwi.mat'))
             obj.data = data;
             obj.data_size = size(data.img);
             obj.LRKernel = [];
@@ -160,8 +172,9 @@ classdef MRTTrack < handle
         end
         
         function obj = ReshapeDataToOriginal(obj)
-            % After PerformDeconv is called, the data might be in vectorial
-            % format. If you need it in the original shape, this allows for it
+            % Restores the data to its original 4D shape. PerformDeconv may
+            % leave the data as a 2D matrix (voxels x volumes); call this
+            % if you need the data again after the deconvolution.
             obj.data = reshape(obj.data,obj.data_size);
         end
         
@@ -202,8 +215,17 @@ classdef MRTTrack < handle
         end
 
         function [obj,success] = AddAnisotropicRF_StandardModel(obj,AD_Stick,EigenValuesZeppelin,fraction,dotc)
-            % Add an anisotropic RF based on the WM standard model. This must be
-            % added before any isotropic RF. 
+            % Adds an anisotropic response function based on the white
+            % matter standard model (stick + zeppelin). Must be added
+            % before any isotropic response function. Arguments:
+            % AD_Stick: axial diffusivity of the stick (mm2/s)
+            % EigenValuesZeppelin: [axial radial] diffusivities of the
+            %   zeppelin (mm2/s)
+            % fraction: signal fraction of the stick (0-1)
+            % dotc: (optional) fraction of a dot compartment (default 0)
+            % Returns success = 1 if the response function was added.
+            % The parameters can be estimated with
+            % MRTTrack.Estimate_SM_Parameters_FromData.
             success = -1;
             if(isempty(obj.data))
                 warning('Cannot initialize RFs if data has not been set. Bailing out.');
@@ -286,8 +308,11 @@ classdef MRTTrack < handle
         end
         
         function obj = AutomaticDRLDamping(obj,TGT_ADC)
-            % Compute the automatic damping for the dRL method. Only needed if
-            % the deconvolution method is dRL.
+            % Computes the damping parameters of the dRL method from the
+            % response functions (needed only with setDeconvMethod('dRL'),
+            % after all response functions have been added). TGT_ADC
+            % (optional) is the diffusivity in mm2/s used as reference,
+            % 0.7e-3 by default. Example: GRL.AutomaticDRLDamping()
             if(nargin < 2)
                 TGT_ADC = 0.7e-3;
             end
@@ -349,7 +374,7 @@ classdef MRTTrack < handle
             op = optimset('TolX',1e-6);
             max_discarded_vols = round(obj.max_outlier_rejection*st);
             
-            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            [~,DeconvMethodCode] = MRTTrack.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
             if(DeconvMethodCode == -1)
                 warning('Unsupported deconvolution method.');
                 return;
@@ -677,7 +702,7 @@ classdef MRTTrack < handle
             op = optimset('TolX',1e-6);
             max_discarded_vols = round(obj.max_outlier_rejection*st);
             
-            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            [~,DeconvMethodCode] = MRTTrack.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
             if(DeconvMethodCode == -1)
                 warning('Unsupported deconvolution method.');
                 return;
@@ -869,7 +894,7 @@ classdef MRTTrack < handle
             op = optimset('TolX',1e-6);
             max_discarded_vols = round(obj.max_outlier_rejection*st);
             
-            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            [~,DeconvMethodCode] = MRTTrack.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
             if(DeconvMethodCode == -1)
                 warning('Unsupported deconvolution method.');
                 return;
@@ -1134,7 +1159,7 @@ classdef MRTTrack < handle
             op = optimset('TolX',1e-6);
             max_discarded_vols = round(obj.max_outlier_rejection*st);
             
-            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            [~,DeconvMethodCode] = MRTTrack.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
             if(DeconvMethodCode == -1)
                 warning('Unsupported deconvolution method.');
                 return;
@@ -1684,8 +1709,12 @@ classdef MRTTrack < handle
         end
         
         function setDeconvMethod(obj,method)
-            % Sets the deconvolution method. one between csd, mscsd, grl, mfod
-            if(~SphericalDeconvolution.isSupportedMethod(method))
+            % Sets the deconvolution method, one of MRTTrack.SupportedMethods():
+            % 'LSQ', 'L2LSQ' (with setL2REG), 'RL', 'dRL' (damped
+            % Richardson-Lucy, used for GRL and mFOD, with
+            % AutomaticDRLDamping), 'dRL_W', 'RUMBA', 'LASSO' (with
+            % setL2REG), 'CONSTR', 'ADSNNLS'. Example: GRL.setDeconvMethod('dRL')
+            if(~MRTTrack.isSupportedMethod(method))
                 warning('Unsupported deconvolution method.');
                 return;
             end
@@ -1697,13 +1726,18 @@ classdef MRTTrack < handle
             obj.L2LSQ_reg = reg_val;
         end
         
-        function SaveOutputToNii(SpherDec,output,file_prefix)
+        function SaveOutputToNii(SpherDec,output,file_prefix,json_props)
             % Save the content of a deconvolution data structure to nifti. SpherDec
             % is an instance of this class, output is the structure returned
             % from PerformDeconv. file_prefix is the name without extension of
-            % the desired outputs.
+            % the desired outputs. A .json sidecar describing the
+            % deconvolution is written next to each output. json_props
+            % (optional) is a struct of additional sidecar fields (e.g.
+            % ReferenceFile), which override the default ones.
             lmax = SpherDec.Lmax_FOD;
             super_scheme = gen_scheme(SpherDec.nDirections,lmax); % the reconstruction scheme. Change 300 to any number
+            out_ext = MRTQuant.NiiOutputExt();
+            out_files = {};
             
             sh = SH_v2(lmax,super_scheme.vert,SpherDec.sh_basis);
             max_bv = max(round(SpherDec.data.bvals));
@@ -1736,11 +1770,14 @@ classdef MRTTrack < handle
                 else
                     orig_hdr = false;
                 end
-                MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD.nii'],orig_hdr,SpherDec.preserve_header);
+                out_files{end+1} = [file_prefix '_CSD_FOD' out_ext];
+                MRTQuant.WriteNifti(data_struct,out_files{end},orig_hdr,SpherDec.preserve_header);
                 data_struct.img = output.fractions;
-                MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii'],orig_hdr,SpherDec.preserve_header);
+                out_files{end+1} = [file_prefix '_fractions' out_ext];
+                MRTQuant.WriteNifti(data_struct,out_files{end},orig_hdr,SpherDec.preserve_header);
                 data_struct.img = output.RSS;
-                MRTQuant.WriteNifti(data_struct,[file_prefix '_RSS.nii'],orig_hdr,SpherDec.preserve_header);
+                out_files{end+1} = [file_prefix '_RSS' out_ext];
+                MRTQuant.WriteNifti(data_struct,out_files{end},orig_hdr,SpherDec.preserve_header);
             else
                 % multi-FOD case
                 if(isfield(SpherDec.data,'hdr'))
@@ -1757,40 +1794,49 @@ classdef MRTTrack < handle
                     
                     data_struct.img = fod;
                     data_struct.VD = SpherDec.data.VD;
-                    MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD_' num2str(fod_id) '.nii'],orig_hdr);
+                    out_files{end+1} = [file_prefix '_CSD_FOD_' num2str(fod_id) out_ext];
+                    MRTQuant.WriteNifti(data_struct,out_files{end},orig_hdr);
                 end
                 data_struct.img = output.fractions;
-                MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii'],orig_hdr);
-                
-                json.CallFunction = 'MRTTrack.PerformDeconv';
-                json.Description = 'GRL/mFOD spherical deconvolution';
-                json.parameters.n_anisotropic = SpherDec.n_anisotropic;
-                json.parameters.n_isotropic = SpherDec.n_isotropic;
-                json.parameters.deconv_method = SpherDec.deconv_method;
-                json.parameters.inner_shells_weight = SpherDec.inner_shells_weight;
-                json.parameters.rf_models = SpherDec.rf_models;
-                json.parameters.L2LSQ_reg = SpherDec.L2LSQ_reg;
-                json.parameters.nDirections = SpherDec.nDirections;
-                json.parameters.NN_L = SpherDec.NN_L;
-                json.parameters.NN_H = SpherDec.NN_H;
-                
-                NiftiIO_basic.WriteJSONDescription('output',file_prefix,'props',json);
-                
+                out_files{end+1} = [file_prefix '_fractions' out_ext];
+                MRTQuant.WriteNifti(data_struct,out_files{end},orig_hdr);
             end
+
+            json.CallFunction = 'MRTTrack.SaveOutputToNii';
+            json.Description = 'Spherical deconvolution (GRL/mFOD) with MRTTrack.PerformDeconv';
+            json.ReferenceFile = ''; % set by the caller with json_props
+            json.ProcessingType = 'Deconvolution';
+            json.Parameters.n_anisotropic = SpherDec.n_anisotropic;
+            json.Parameters.n_isotropic = SpherDec.n_isotropic;
+            json.Parameters.deconv_method = SpherDec.deconv_method;
+            json.Parameters.inner_shells_weight = SpherDec.inner_shells_weight;
+            json.Parameters.rf_models = SpherDec.rf_models;
+            json.Parameters.L2LSQ_reg = SpherDec.L2LSQ_reg;
+            json.Parameters.nDirections = SpherDec.nDirections;
+            json.Parameters.NN_L = SpherDec.NN_L;
+            json.Parameters.NN_H = SpherDec.NN_H;
+            json.Parameters.Lmax = lmax;
+            if(nargin > 3 && isstruct(json_props))
+                for fld = fieldnames(json_props)'
+                    json.(fld{1}) = json_props.(fld{1});
+                end
+            end
+            NiftiIO_basic.WriteJSONDescription('output',out_files,'props',json);
         end
         
     end
     
     methods(Static)
         function methods = SupportedMethods()
-            % List the supported deconvolution methods
+            % Returns the list of supported deconvolution methods (see
+            % setDeconvMethod).
             methods = {'LSQ','L2LSQ','RL','dRL','dRL_W','RUMBA','LASSO','CONSTR','ADSNNLS'};
         end
         
         function [boolean,method_id] = isSupportedMethod(method)
             % Checks whether a deconvolution method is supported. Returns
             % true/false and the index of the method in SupportedMethods.
-            methods = SphericalDeconvolution.SupportedMethods();
+            methods = MRTTrack.SupportedMethods();
             for method_id=1:length(methods)
                 if(strcmpi(methods{method_id},method))
                     boolean = true;
@@ -1809,7 +1855,7 @@ classdef MRTTrack < handle
             % mask: the associated mask (optional)
             
             if( isempty(varargin))
-                help('SphericalDeconvolution.LoadNiiBvalBvec');
+                help('MRTTrack.LoadNiiBvalBvec');
                 return;
             end
             
@@ -2022,6 +2068,13 @@ classdef MRTTrack < handle
             
             save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                 'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
+            json.CallFunction = 'MRTTrack.TerminateTractsWithFraction';
+            json.Description = my_help('MRTTrack.TerminateTractsWithFraction');
+            json.ReferenceFile = tract_file;
+            json.ProcessingType = 'Tractography';
+            json.Parameters.fraction_file = fraction_file;
+            json.Parameters.mask_mode = mask_mode;
+            NiftiIO_basic.WriteJSONDescription('output',out_file,'props',json);
         end
         
         function TerminateTractsWithFractionExperimental(varargin)
@@ -2346,6 +2399,12 @@ classdef MRTTrack < handle
             
             save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                 'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
+            json.CallFunction = 'MRTTrack.TerminateTractsWithMask';
+            json.Description = my_help('MRTTrack.TerminateTractsWithMask');
+            json.ReferenceFile = tract_file;
+            json.ProcessingType = 'Tractography';
+            json.Parameters.mask_file = fraction_file;
+            NiftiIO_basic.WriteJSONDescription('output',out_file,'props',json);
         end    
 
         function SplitTractsWithMask(varargin)
@@ -2466,10 +2525,27 @@ classdef MRTTrack < handle
             
             save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                 'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
+            json.CallFunction = 'MRTTrack.SplitTractsWithMask';
+            json.Description = my_help('MRTTrack.SplitTractsWithMask');
+            json.ReferenceFile = tract_file;
+            json.ProcessingType = 'Tractography';
+            json.Parameters.mask_file = fraction_file;
+            NiftiIO_basic.WriteJSONDescription('output',out_file,'props',json);
         end    
 
         function [init_lambdas,init_K, init_offset] = Eigenval_IsoK_WM_FromData(data,mask,fit_dki,fit_offset,min_FA)
-            % Estimate the tensor eigenvalues and isotropic kurtosis from the data, in a mask where FA >= 0.7
+            % Estimates the white matter response function from the data:
+            % the median DTI/DKI eigenvalues (mm2/s, with axially
+            % symmetric radial eigenvalues), the mean kurtosis and,
+            % optionally, a signal offset, in voxels of mask with FA >=
+            % min_FA. Arguments:
+            % data: the data in the MRIToolkit format (see setData)
+            % mask: the voxels to consider (e.g. the brain mask)
+            % fit_dki: 1 (default) to estimate the kurtosis, 0 for DTI only
+            % fit_offset: 1 to also estimate a signal offset (default 0)
+            % min_FA: minimum FA of the voxels used (default 0.7)
+            % Outputs: init_lambdas [L1 L2 L3], init_K, init_offset, to be
+            % used with AddAnisotropicRF_DKI.
             if(nargin < 5)
                 min_FA = 0.7;
             end
@@ -2593,8 +2669,13 @@ classdef MRTTrack < handle
         end
 
         function [sm_f,sm_dax_stick,sm_zep_eigenv] = Estimate_SM_Parameters_FromData(data,mask)
-            % Estimate the average WM Standard Model parameters from the
-            % data, in a mask
+            % Estimates the average white matter standard model parameters
+            % from the data, in up to 5000 random voxels of mask (e.g. a
+            % high-FA white matter mask). data is in the MRIToolkit format
+            % (see setData). Outputs, to be used with
+            % AddAnisotropicRF_StandardModel: sm_f (stick fraction),
+            % sm_dax_stick (stick axial diffusivity) and sm_zep_eigenv
+            % (zeppelin [axial radial] diffusivities).
             data.img = single(data.img);
             [sx,sy,sz,st] = size(data.img);
             signal_stack = reshape(data.img,sx*sy*sz,st);
@@ -2809,7 +2890,7 @@ classdef MRTTrack < handle
             else
                 data.img = data.img';
             end
-            SHB = SphericalDeconvolution.SHFitMatrix('basis',basis,'bvals',data.bvals,...
+            SHB = MRTTrack.SHFitMatrix('basis',basis,'bvals',data.bvals,...
                 'bvecs',data.bvecs,'lmax',lmax);
             SHFittedData = SHB\data.img';
             if(sx ~= 1 && sy ~= 1)
@@ -2863,7 +2944,7 @@ classdef MRTTrack < handle
             bvals = bvals(IX);
             bvecs = bvecs(IX,:);
             
-            SHB = SphericalDeconvolution.SHFitMatrix('basis',basis,'bvals',bvals,...
+            SHB = MRTTrack.SHFitMatrix('basis',basis,'bvals',bvals,...
                 'bvecs',bvecs,'bmat',bmat,'lmax',lmax);
             
             [sx,sy,sz,st] = size(shcoeffs);
@@ -2939,9 +3020,9 @@ classdef MRTTrack < handle
                 end
             end
             
-            data = SphericalDeconvolution.SH_2_dMRI('bvals',bvals,...
+            data = MRTTrack.SH_2_dMRI('bvals',bvals,...
                 'bvecs',bvecs,'basis',basis_in,'bmat',bmat,'shcoeffs',shcoeffs,'lmax',lmax);
-            SHCoeffs = SphericalDeconvolution.dMRI_2_SH('data',data,'basis',...
+            SHCoeffs = MRTTrack.dMRI_2_SH('data',data,'basis',...
                 basis_out,'lmax',lmax);
             
             if(~isempty(VD) && ~isempty(output))
@@ -3698,6 +3779,13 @@ classdef MRTTrack < handle
                 
                 save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                     'TractAng','TractGEO','TractLambdas','TractMD','TractMask','FList','VDims');
+                json.CallFunction = 'MRTTrack.FilterTractsANDGate';
+                json.Description = my_help('MRTTrack.FilterTractsANDGate');
+                json.ReferenceFile = tract_file;
+                json.ProcessingType = 'Tractography';
+                    json.Parameters.params = params;
+                    json.Parameters.filt_type = filt_type;
+                NiftiIO_basic.WriteJSONDescription('output',out_file,'props',json);
                 
             catch err
                 disp(err.message);
@@ -4215,7 +4303,7 @@ classdef MRTTrack < handle
                 store_tractometry = option;
             end
 
-            json.parameters = parameters;
+            json.Parameters = parameters;
             
             if(contains(filename_out,'.mat'))
                 output_format = 0;
@@ -4228,7 +4316,7 @@ classdef MRTTrack < handle
             end
             MRT_Library.DTIBasedFiberTractography_FACT(file_in, filename_out, parameters, store_tractometry, output_format);
 
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end
         
         function CSD_FOD = PerformCSD(varargin)
@@ -4272,11 +4360,11 @@ classdef MRTTrack < handle
                 rc_mask_file = '';
             end
             
-            json.rc_mask_file = rc_mask_file;
+            json.Parameters.rc_mask_file = rc_mask_file;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
-                filename_out = [file_in(1:end-4) '_CSD_FOD.nii'];
+                filename_out = [file_in(1:end-4) '_CSD_FOD' MRTQuant.NiiOutputExt()];
             end
             
             option = GiveValueForName(coptions,'Lmax');
@@ -4286,7 +4374,7 @@ classdef MRTTrack < handle
                 Lmax = 8;
             end
             
-            json.Lmax = Lmax;
+            json.Parameters.Lmax = Lmax;
             
             option = GiveValueForName(coptions,'T1seg');
             if(~isempty(option))
@@ -4295,17 +4383,17 @@ classdef MRTTrack < handle
                 t1_seg = '';
             end
             
-            json.t1_seg = t1_seg;
+            json.Parameters.t1_seg = t1_seg;
             
             save_sh = GiveValueForName(coptions,'save_sh');
             if(isempty(save_sh))
                 save_sh = 0;
             end
             
-            json.save_sh = save_sh;
+            json.Parameters.save_sh = save_sh;
             
             dti_rf = GiveValueForName(coptions,'rf_dti');
-            json.dti_rf = dti_rf;
+            json.Parameters.dti_rf = dti_rf;
             
             test_mode = GiveValueForName(coptions,'test_mode');
             if(isempty(test_mode))
@@ -4339,9 +4427,9 @@ classdef MRTTrack < handle
                 disp('Running MS-CSD (beta mode)...')
                 CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD_RC_MuSh(file_in,Lmax,rc_mask_file,filename_out,t1_seg);
             end
-            json.mscsd = mscsd;
+            json.Parameters.mscsd = mscsd;
             
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
             if(nargout == 0)
                 CSD_FOD = [];
             end
@@ -4395,7 +4483,7 @@ classdef MRTTrack < handle
             if(isempty(fod_file))
                 error('Need to specify the input FOD file/variable');
             end
-            json.fod_file = fod_file;
+            json.Parameters.fod_file = fod_file;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
@@ -4484,7 +4572,7 @@ classdef MRTTrack < handle
                 parameters.randp = option;
             end            
             
-            json.TrackingParameters = parameters;
+            json.Parameters.Tracking = parameters;
             if(contains(filename_out,'.mat'))
                 output_format = 0;
             elseif(contains(filename_out,'.trk'))
@@ -4494,7 +4582,7 @@ classdef MRTTrack < handle
             end                
 %             EDTI_Library.WholeBrainFODTractography(file_in,fod_file,parameters,filename_out);
             MRT_Library.WholeBrainFODTractography_par(file_in,fod_file,parameters,filename_out,store_tractometry,output_format);
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end
 
         function PerformFODBased_ProbFiberTracking(varargin)
@@ -4539,7 +4627,7 @@ classdef MRTTrack < handle
             if(isempty(fod_file))
                 error('Need to specify the input FOD file/variable');
             end
-            json.fod_file = fod_file;
+            json.Parameters.fod_file = fod_file;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
@@ -4616,11 +4704,11 @@ classdef MRTTrack < handle
             
             parameters.randp = 0;
             
-            json.TrackingParameters = parameters;
+            json.Parameters.Tracking = parameters;
             
 %             EDTI_Library.WholeBrainFODTractography(file_in,fod_file,parameters,filename_out);
             MRT_Library.WholeBrainFODProbTractography_par(file_in,fod_file,parameters,filename_out);
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end        
         
         function Perform_mFOD_FiberTracking_MergingFields(varargin)
@@ -4664,7 +4752,7 @@ classdef MRTTrack < handle
             if(isempty(fod_basename))
                 error('Need to specify the input FOD basename');
             end
-            json.fod_basename = fod_basename;
+            json.Parameters.fod_basename = fod_basename;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
@@ -4721,11 +4809,11 @@ classdef MRTTrack < handle
             end
             
             parameters.randp = 0;
-            json.TrackingParameters = parameters;
+            json.Parameters.Tracking = parameters;
             
             EDTI_Library.WholeBrainTracking_mDRL_fast_exe(file_in, fod_basename, filename_out, parameters, interpolation_mode);
             
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end
         
         function Perform_mFOD_FiberTracking(varargin)
@@ -4766,13 +4854,13 @@ classdef MRTTrack < handle
             if(isempty(fod1))
                 error('Need to specify the input FOD1');
             end
-            json.fod1 = fod1;
+            json.Parameters.fod1 = fod1;
             
             fod2 = GiveValueForName(coptions,'fod2');
             if(isempty(fod2))
                 error('Need to specify the input FOD2');
             end
-            json.fod2 = fod2;
+            json.Parameters.fod2 = fod2;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
@@ -4822,11 +4910,11 @@ classdef MRTTrack < handle
             end
             
             parameters.randp = 0;
-            json.TrackingParameters = parameters;
+            json.Parameters.Tracking = parameters;
             
             MRT_Library.WholeBrain_mFOD_Tractography(file_in, fod1, fod2, parameters, filename_out);
             
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end
 
         function PerformFODBased_ProbFiberTracking_wScilPy(varargin)
@@ -4873,13 +4961,13 @@ classdef MRTTrack < handle
 
             json.ReferenceFile = file_in;
             json.ProcessingType = 'FiberTractography';
-            json.basis_in = basis_in;
+            json.Parameters.basis_in = basis_in;
 
             fod_file = GiveValueForName(coptions,'fod_file');
             if(isempty(fod_file))
                 error('Need to specify the input FOD file/variable');
             end
-            json.fod_file = fod_file;
+            json.Parameters.fod_file = fod_file;
             
             filename_out = GiveValueForName(coptions,'output');
             if(isempty(filename_out))
@@ -4937,7 +5025,7 @@ classdef MRTTrack < handle
             
             parameters.randp = 0;
             
-            json.TrackingParameters = parameters;
+            json.Parameters.Tracking = parameters;
 
             if(strcmpi(basis_in,'dipy') == false)
                 % Convert
@@ -4971,7 +5059,7 @@ classdef MRTTrack < handle
                 rmdir(tf,'s');
             end
 %             EDTI_Library.WholeBrainFODTractography(file_in,fod_file,parameters,filename_out);
-            NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
+            NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
         end  
         
         function S = SimulateCrossingFibersSignalWithDKI(varargin)
@@ -5179,7 +5267,14 @@ classdef MRTTrack < handle
             GRL.AutomaticDRLDamping();
             GRL.setL2REG(0.1);
             deconv = GRL.PerformDeconv();
-            GRL.SaveOutputToNii(deconv,output);
+            json.CallFunction = 'MRTTrack.PerformGRL';
+            json.Description = my_help('MRTTrack.PerformGRL');
+            json.ReferenceFile = mat_file;
+            json.Calibration.eigvals = eigvals;
+            json.Calibration.K = K;
+            json.Calibration.offset = offset;
+            json.Calibration.backward_compatibility = backward_compatibility;
+            GRL.SaveOutputToNii(deconv,output,json);
             models_description = GRL.rf_models;
             save([output '.mat'],'deconv','models_description');
 
@@ -6431,7 +6526,7 @@ try
     DensityMap = DensityMap/max(DensityMap(:));
     DM.img = DensityMap;
     DM.VD = VDims;
-    EDTI.WriteNifti(DM,out_file);
+    MRTQuant.WriteNifti(DM,out_file);
     
 catch err
     disp(err.message);
