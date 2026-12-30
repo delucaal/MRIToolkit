@@ -98,6 +98,14 @@ classdef MRTQuant < handle
                 end
                 save_untouch_nii(data, file_name);
             end
+            if(isfield(data,'bvals'))
+                bv = data.bvals';
+                save(strrep(strrep(file_name,'.nii','.bval'),'.gz',''),'bv','-ascii');
+            end
+            if(isfield(data,'bvecs'))
+                bv = data.bvecs';
+                save(strrep(strrep(file_name,'.nii','.bvec'),'.gz',''),'bv','-ascii');
+            end
         end
 
         function ApplyRescaleSlope(varargin)
@@ -3373,6 +3381,101 @@ classdef MRTQuant < handle
             end
             delete(fullfile(tf,'tempnii*'));
             delete(fullfile(tf,'mrtd*'));
+        end
+
+        function [Lambdas, FA, MD, IsotropicKurtosis, Offset] = FitModel_IsotropicKurtosis_Offset(data,fit_offset)
+            data.img = single(data.img);
+            [sx,sy,sz,st] = size(data.img);
+            signal_stack = reshape(data.img,sx*sy*sz,st);
+            
+            if(exist('fit_offset','var') < 1)
+                fit_offset = 0;
+            end
+            Offset = NaN;
+            
+            Np = 8;
+            
+            [G,WG,GoodIndexes] = MRT_Library.DW_BuildDTMat(data,unique(data.bvals),1);
+            Gt = G;
+            G = [Gt(:,1:6) 1/6*(data.bvals*1e-3).^2 Gt(:,end)]; % Extend for isotropic kurtosis
+            msk = sum(signal_stack==0,2) == 0 & data.mask(:) > 0;
+            p = zeros(length(signal_stack),Np);
+            K = zeros(length(signal_stack),1);
+            autovals = zeros(length(signal_stack),3);
+            parfor ij=1:length(signal_stack)
+                if(msk(ij) < 1)
+                    continue
+                end
+                S = signal_stack(ij,:)';
+                if(sum(S==0) > 0)
+                    continue
+                end
+                p1 = EDTI_Library.E_DTI_WLLS_WW(S,G); % This uses the weighted least squares as implemented in ExploreDTI
+                p(ij,:) = p1;%G\log(S);
+                if(sum(~isfinite(p(ij,:))) > 0)
+                    continue
+                end
+                autoval = eig(MRT_Library.D2Dtensor(p(ij,:)));
+                autovals(ij,:) = sort(autoval,'descend');
+                K(ij) = 1e-6*p1(end-1)/mean(autoval.^2);
+            end
+            
+            p = reshape(p,sx,sy,sz,Np);
+            DT = EDTI_Library.E_DTI_DWI_mat2cell(p(:,:,:,1:6));
+            [~,m_FA,~,~,m_lambdas] = EDTI_Library.E_DTI_eigensystem_analytic(DT);
+            IsotropicKurtosis = reshape(real(K),sx,sy,sz);
+
+            if(fit_offset == 1)
+                pt = reshape(p,sx*sy*sz,Np);
+                
+                est = zeros(sx*sy*sz,9);
+                params.bvals = data.bvals;
+                %                 params.bvecs = data.bvecs;
+                params.Gt = Gt(:,1:6);
+                % x0 = [exp(mean(pt(high_fa_voxels,end))) zeros(1,6) 0 0];
+                % lb = [x0(1)/2 -3e-3*ones(1,6) 0 0];
+                % ub = [x0(1)*10 3e3*ones(1,6) 3*3e3 x0(1)*10];
+                x0 = [1 zeros(1,6) 0 0];
+                lb = [0.5 -3e-3*ones(1,6) 0 0];
+                ub = [1.5 3e3*ones(1,6) 3*3e3 x0(1)*10];
+                for x=1:size(est,1)
+                    if(msk(x) < 1)
+                        continue
+                    end
+                    params.S = signal_stack(x,:)';
+                    params.S = params.S / max(params.S);
+                    est(x,:) = lsqnonlin(@dki_offset,x0,lb,ub,optimset('display','off'),params);
+                    [~,pred] = dki_offset(est(x,:),params);
+                end
+                DT = EDTI_Library.E_DTI_DWI_mat2cell(reshape(est(:,2:7),[1 1 size(est,1) 6]));
+                [~,m_FA,~,~,m_lambdas] = EDTI_Library.E_DTI_eigensystem_analytic(DT);
+                % MD = mean(squeeze(m_lambdas),2);
+                IsotropicKurtosis = reshape(est(:,8),sx,sy,sz);%./MD.^2);
+                Offset = reshape(est(:,9),sx,sy,sz);
+                % init_lambdas to be added
+            end
+
+            Lambdas = reshape(real(m_lambdas),sx,sy,sz);
+            FA = reshape(m_FA / sqrt(3),sx,sy,sz);
+            MD = mean(Lambdas,4);
+            
+            function [out,Sg] = dki_offset(x0,params)
+                s0 = x0(1);
+                D = x0(2:7)';%[x0(2) x0(3) x0(4)
+                Dm = mean(D([1 4 6]));
+                %x0(3) x0(5) x0(6)
+                %x0(4) x0(6) x0(7)];
+                %                     [eigvec,eigval] = eig(D);
+                %                     MD = mean(diag(eigval));
+                MK = x0(8);
+                offset = x0(9);
+                %                     Sg = s0*exp(-params.bvals.*diag(params.bvecs*...
+                %                         D*params.bvecs')+1/6*params.bvals.^2*MD^2*MK)+offset;
+                % Sg = s0*(exp(params.Gt*D+1/6*params.bvals.^2*MK)+offset);
+                Sg = s0*(exp(params.Gt*D+1/6*params.bvals.^2*Dm^2*MK)+offset);
+                
+                out = double(params.S - Sg);
+            end            
         end
 
     end

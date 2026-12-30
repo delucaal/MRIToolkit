@@ -1,8 +1,4 @@
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<span style='align:center'> <img src="img/MRIToolkitLogo.png" style="width:200px;  display: block;  margin-left: auto;  margin-right: auto;"/> </span>
- </a> 
- 
- # MRIToolkit - Command Line Tools [update 14-03-2020] 
+# MRIToolkit - Command Line Tools [update 14-03-2020] 
 
 - This is a collection of utilities that will be distributed as compiled executables.  
 - They are designed to work with Niftis, so Nifti in - Nifti out, to maximize interoperability

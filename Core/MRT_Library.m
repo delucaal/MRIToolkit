@@ -20,7 +20,7 @@ classdef MRT_Library < handle
             
             fitted_indexes = [];
             for j=1:length(fitted_bvalues)
-                fitted_indexes = [fitted_indexes;ascolumn(find(data.bvals==fitted_bvalues(j)))];
+                fitted_indexes = [fitted_indexes;MRT_Library.ascolumn(find(data.bvals==fitted_bvalues(j)))];
             end
             
         end
@@ -30,7 +30,7 @@ classdef MRT_Library < handle
             if(nargin < 2)
                 bvalues_range = [min(data.bvals(data.bvals>=1)) max(data.bvals)];
             end
-            GoodIndexes = DW_GetFittedIndexes(data,bvalues);
+            GoodIndexes = MRT_Library.DW_GetFittedIndexes(data,bvalues);
             G = [data.bvecs(GoodIndexes,1).^2 data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,2) data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,3) ...
                 data.bvecs(GoodIndexes,2).^2 data.bvecs(GoodIndexes,2).*data.bvecs(GoodIndexes,3) data.bvecs(GoodIndexes,3).^2];
             %     G = [data.bvecs(GoodIndexes,1).^2 2*data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,2) 2*data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,3) ...
@@ -3697,8 +3697,8 @@ classdef MRT_Library < handle
         % Find the closest match in a dictionary
         function [sorted_idx,sorted_cost] = FindBestFittingAtoms(Dictionary,Signal)
             cost = zeros(size(Dictionary,2),1);
-            % p = lsqnonneg(double(Dictionary),double(Signal));
-            p = MRT_Library.DW_RegularizedDeconv(double(Dictionary),double(Signal),optimset('TolX',1e-2),0.1);
+            p = lsqnonneg(double(Dictionary),double(Signal));
+            %p = MRT_Library.DW_RegularizedDeconv(double(Dictionary),double(Signal),optimset('TolX',1e-2),0.1);
             % p = lasso(Dictionary,Signal,'Alpha',0.5,'Lambda',0.008);
             % if(any(~isfinite(p)) || sum(p ~= 0) == 0)
                 % p = lasso(Dictionary,Signal,'Alpha',0.5,'Lambda',0.001);

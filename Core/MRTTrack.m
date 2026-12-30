@@ -131,7 +131,7 @@ classdef MRTTrack < handle
             obj.n_isotropic = obj.n_isotropic+1;
             IndexHR = size(obj.HRKernel,2)+1;
             IndexLR = size(obj.LRKernel,2)+1;
-            [~,lLRKernel,lHRKernel] = mDRLMT_MakeDKIKernel_multicomp(obj.data,10,[1.7e-3 0.5e-3 0.5e-3],K,Off,D,1);
+            [~,lLRKernel,lHRKernel] = mDRLMT_MakeDKIKernel_multicomp(obj.data,10,[1.7e-3 0.5e-3 0.5e-3],K,Off,D,0);
             if(~isempty(obj.LRKernel))
                 obj.LRKernel(:,IndexLR) = single(lLRKernel(:,end));
                 obj.HRKernel(:,IndexHR) = single(lHRKernel(:,end));
@@ -929,7 +929,7 @@ classdef MRTTrack < handle
                     LocalKernelIndices = [];
                     
                     MaxFibers = 5;
-                    CoeffThreshold = 0.01;
+                    CoeffThreshold = 0.05;
                     ImprovementThreshold = 0.99;
                     ResidualSignal = Stot_w;
 
@@ -1010,7 +1010,7 @@ classdef MRTTrack < handle
                             end
                         end
                     
-                        ResidualSignal = Stot_w - CurrentFit;
+                        ResidualSignal = Stot_w - CurrentFit/3;
                         % Remove the entire orientation group
                         SelectedOrientation = orientations_dictionary(selected_idx);
                     
@@ -1704,7 +1704,13 @@ classdef MRTTrack < handle
             sh = SH_v2(lmax,super_scheme.vert,SpherDec.sh_basis);
             max_bv = max(round(SpherDec.data.bvals));
             shell = abs(SpherDec.data.bvals - max_bv) <= 0.01*max_bv;
-            
+            FOD_power = sum(output.FOD,4);
+            outliers = FOD_power > 2;%prctile(FOD_power(:),95);
+            [sx,sy,sz,st] = size(output.FOD);
+            output.FOD = reshape(output.FOD,sx*sy*sz,st);
+            output.FOD(outliers(:)==1,:) = 0;
+            output.FOD = reshape(output.FOD,sx,sy,sz,st);
+
             if(SpherDec.n_anisotropic == 1)
                 % Single FOD case
                 test_coef = sh.coef(output.FOD(1,1,1,:));
@@ -2179,8 +2185,6 @@ classdef MRTTrack < handle
             % tract_file: the tractography file in ExploreDTI-like .MAT format
             % out_file: the desired output (.MAT)
             % mask_file: 'The tissue class fractions (.nii)'
-            % mask_mode: one between 'wm' (WM-GM interface) 'gm' (GM-CSF
-            % interface) 'gm_only' (only the GM part of a tract)
             
             if( isempty(varargin))
                 help('SphericalDeconvolution.TerminateTractsWithFraction');
@@ -2203,10 +2207,6 @@ classdef MRTTrack < handle
             fraction_file = GiveValueForName(coptions,'mask_file');
             if(isempty(fraction_file))
                 error('Need to specify the mask .nii file');
-            end
-            mask_mode = GiveValueForName(coptions,'mask_mode');
-            if(isempty(mask_mode))
-                error('Need to specify the mask_mode');
             end
             
             load(tract_file);
@@ -2253,15 +2253,13 @@ classdef MRTTrack < handle
                         if(sum(points2keep_l > 0) < 2)
                             continue
                         end
-                        if(~strcmp(mask_mode,'gm_only'))
-                            TP = tract(points2keep_l,:);
-                            TL = 0;
-                            for tpid=2:size(TP,1)
-                                TL = TL + norm(TP(tpid,:)-TP(tpid-1,:));
-                            end
-                            if(TL < Parameters.Length_range(1))
-                                continue
-                            end
+                        TP = tract(points2keep_l,:);
+                        TL = 0;
+                        for tpid=2:size(TP,1)
+                            TL = TL + norm(TP(tpid,:)-TP(tpid-1,:));
+                        end
+                        if(TL < Parameters.Length_range(1))
+                            continue
                         end
                         
                         new_tracts{end+1} = TP;
@@ -2332,8 +2330,128 @@ classdef MRTTrack < handle
             
             save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                 'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
-        end        
-        
+        end    
+
+        function SplitTractsWithMask(varargin)
+            % This function splits the streamlines contained in a .MAT fiber tractography given mask. 
+            % Cutting means that a streamline is split in 2 different ones once the mask
+            % is hit. Tracts not hitting the mask are discarded
+            % Input arguments are:
+            % mat_file: the reference ExploreDTI-like .MAT file
+            % tract_file: the tractography file in ExploreDTI-like .MAT format
+            % out_file: the desired output (.MAT)
+            % mask_file: 'A mask with 0-1 values (.nii*)'
+            
+            if(isempty(varargin))
+                help('MRTTrack.SplitTractsWithMask');
+                return;
+            end
+            
+            coptions = varargin;
+            mat_file = GiveValueForName(coptions,'mat_file');
+            if(isempty(mat_file))
+                error('Need to specify the reference .MAT file');
+            end
+            tract_file = GiveValueForName(coptions,'tract_file');
+            if(isempty(tract_file))
+                error('Need to specify the tracts .MAT file');
+            end
+            out_file = GiveValueForName(coptions,'out_file');
+            if(isempty(out_file))
+                error('Need to specify the output .MAT file');
+            end
+            fraction_file = GiveValueForName(coptions,'mask_file');
+            if(isempty(fraction_file))
+                error('Need to specify the mask .nii file');
+            end
+            
+            load(tract_file);
+            load(mat_file,'FA','VDims');
+            
+            [sx,sy,sz] = size(FA);
+            
+            intersect_mask = MRTQuant.LoadNifti(fraction_file);
+            intersect_mask = intersect_mask.img > 0.9 & intersect_mask.img < 1.1; % confidence interval in case of interpolated masks
+            
+            new_tracts = {};
+            new_tracts_L = {};
+            new_tracts_FA = {};
+            new_tracts_MD = {};
+            new_tracts_FE = {};
+            new_tracts_GEO = {};
+            new_tracts_Lambdas = {};
+            new_tracts_Angle = {};
+            new_tracts_FOD = {};
+            
+            extra_tracts = 0;
+            
+            for tid=1:length(Tracts)
+                tract = Tracts{tid};
+                
+                points2keep = false(size(tract,1),1);
+                for l=1:size(tract,1)
+                    point = round(tract(l,:)./VDims);
+                    % Introducing a 1 voxel tolerance
+                    px = point(1);%max(1,point(1)-1):min(point(1)+1,size(intersect_mask,1));
+                    py = point(2);%max(1,point(2)-1):min(point(2)+1,size(intersect_mask,2));
+                    pz = point(3);%max(1,point(3)-1):min(point(3)+1,size(intersect_mask,3));
+                    neighbourhood = intersect_mask(px,py,pz);
+                    if(any(neighbourhood(:) > 0))
+                        points2keep_l = 1:l;
+                        points2keep_r = l+1:size(tract,1);
+
+                        TP = tract(points2keep_l,:);
+                        TR = tract(points2keep_r,:);
+                        
+                        new_tracts{end+1} = TP;
+                        new_tracts_L{end+1} = size(new_tracts{end},1);
+                        new_tracts_FA{end+1} = TractFA{tid}(points2keep_l);
+                        new_tracts_MD{end+1} = TractMD{tid}(points2keep_l);
+                        new_tracts_GEO{end+1} = TractGEO{tid}(points2keep_l,:);
+                        new_tracts_FE{end+1} = TractFE{tid}(points2keep_l,:);
+                        new_tracts_Lambdas{end+1} = TractLambdas{tid}(points2keep_l,:);
+                        new_tracts_FOD{end+1} = TractsFOD{tid}(points2keep_l);
+                        new_tracts_Angle{end+1} = TractAng{tid}(points2keep_l);
+                        extra_tracts = extra_tracts+1;
+
+                        new_tracts{end+1} = TR;
+                        new_tracts_L{end+1} = size(new_tracts{end},1);
+                        new_tracts_FA{end+1} = TractFA{tid}(points2keep_r);
+                        new_tracts_MD{end+1} = TractMD{tid}(points2keep_r);
+                        new_tracts_GEO{end+1} = TractGEO{tid}(points2keep_r,:);
+                        new_tracts_FE{end+1} = TractFE{tid}(points2keep_r,:);
+                        new_tracts_Lambdas{end+1} = TractLambdas{tid}(points2keep_r,:);
+                        new_tracts_FOD{end+1} = TractsFOD{tid}(points2keep_r);
+                        new_tracts_Angle{end+1} = TractAng{tid}(points2keep_r);
+                        extra_tracts = extra_tracts+1;      
+                        
+                        continue
+                    end
+                end
+                
+            end
+            
+            Tracts = new_tracts;
+            TractL = new_tracts_L;
+            TractFA = new_tracts_FA;
+            TractMD = new_tracts_MD;
+            TractFE = new_tracts_FE;
+            TractGEO = new_tracts_GEO;
+            TractLambdas = new_tracts_Lambdas;
+            TractAng = new_tracts_Angle;
+            TractsFOD = new_tracts_FOD;
+            FList = (1:length(Tracts))';
+            
+            % clear new_tracts new_tracts_L new_tracts_FA new_tracts_MD new_tracts_FE new_tracts_GEO
+            % clear new_tracts_Lambdas new_tracts_Angle new_tracts_FOD points2keep tracts
+            
+            %             disp(['Gated ' num2str(sum(good_tracts == true)) ' out of ' num2str(length(good_tracts)) ' ' ...
+            %                 sprintf('%.2f',100*single(sum(good_tracts == true))/single(length(good_tracts))) '%']);
+            
+            save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
+                'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
+        end    
+
         function [init_lambdas,init_K, init_offset] = Eigenval_IsoK_WM_FromData(data,mask,fit_dki,fit_offset,min_FA)
             % Estimate the tensor eigenvalues and isotropic kurtosis from the data, in a mask where FA >= 0.7
             if(nargin < 5)
@@ -3340,6 +3458,16 @@ classdef MRTTrack < handle
             % filt_type 2: keep if start in params.mask1 and end in params.mask2
             % filt_type 3: discard if passing in params.mask1
             % filt_type 4: keep if starts and/or ends in params.mask1
+            % filt_type 5: keep if connecting params.mask1 and params.mask2
+            %              (in any order), and trim the streamline to the
+            %              segment between the two ROIs: from the last point
+            %              in one ROI to the first point reaching the other.
+            %              Pieces continuing beyond the ROIs are removed. If
+            %              the streamline connects the ROIs more than once,
+            %              the longest connecting segment is kept.
+            %              With params.keep_in_roi = true, the portion
+            %              inside each ROI is also kept, trimmed at the point
+            %              where the streamline exits that ROI again.
             coptions = varargin;
             base_file = GiveValueForName(coptions,'mat_file');
             if(isempty(base_file))
@@ -3354,13 +3482,17 @@ classdef MRTTrack < handle
                 error('Need to specify the output file');
             end
             params = GiveValueForName(coptions,'params');
-            if(isempty(out_file))
+            if(isempty(params))
                 error('Need to specify input parameters');
             end
             filt_type = GiveValueForName(coptions,'filt_type');
             if(isempty(filt_type))
                 error('Need to specify input parameters');
             end
+            if(filt_type == 5 && ~isfield(params,'mask2'))
+                error('filt_type 5 requires both params.mask1 and params.mask2');
+            end
+            keep_in_roi = isfield(params,'keep_in_roi') && params.keep_in_roi;
             
             load(tract_file);
             load(base_file,'FA','VDims');
@@ -3381,6 +3513,83 @@ classdef MRTTrack < handle
                 
                 for tid=1:length(Tracts)
                     tract = Tracts{tid};
+
+                    if(filt_type == 5)
+                        % Connect mask1 <-> mask2 and trim at the ROIs
+                        npts = size(tract,1);
+                        vox = round(tract./VDims);
+                        vox = max(vox,1);
+                        vox(:,1) = min(vox(:,1),sx);
+                        vox(:,2) = min(vox(:,2),sy);
+                        vox(:,3) = min(vox(:,3),sz);
+                        lin_idx = sub2ind([sx sy sz],vox(:,1),vox(:,2),vox(:,3));
+                        in_1 = params.mask1(lin_idx) > 0;
+                        in_2 = params.mask2(lin_idx) > 0;
+
+                        % A connecting segment goes from the last point
+                        % in one ROI to the first point reaching the
+                        % other, with no point of either ROI in between.
+                        last_1 = 0;
+                        last_2 = 0;
+                        best_seg = [0 0];
+                        best_from_1 = true; % segment goes mask1 -> mask2
+                        for l=1:npts
+                            if(in_2(l) && last_1 > last_2)
+                                if(l-last_1 > best_seg(2)-best_seg(1))
+                                    best_seg = [last_1 l];
+                                    best_from_1 = true;
+                                end
+                            end
+                            if(in_1(l) && last_2 > last_1)
+                                if(l-last_2 > best_seg(2)-best_seg(1))
+                                    best_seg = [last_2 l];
+                                    best_from_1 = false;
+                                end
+                            end
+                            if(in_1(l))
+                                last_1 = l;
+                            end
+                            if(in_2(l))
+                                last_2 = l;
+                            end
+                        end
+
+                        if(best_seg(1) > 0 && keep_in_roi)
+                            % Extend into each ROI as long as the
+                            % streamline stays inside it, then cut
+                            if(best_from_1)
+                                in_start = in_1; in_end = in_2;
+                            else
+                                in_start = in_2; in_end = in_1;
+                            end
+                            while(best_seg(1) > 1 && in_start(best_seg(1)-1))
+                                best_seg(1) = best_seg(1)-1;
+                            end
+                            while(best_seg(2) < npts && in_end(best_seg(2)+1))
+                                best_seg(2) = best_seg(2)+1;
+                            end
+                        end
+
+                        if(best_seg(1) < 1 || best_seg(2)-best_seg(1)+1 < max(2,min_length))
+                            good_tracts(tid) = false;
+                            continue
+                        end
+
+                        keep = best_seg(1):best_seg(2);
+                        Tracts{tid} = tract(keep,:);
+                        TractL{tid} = length(keep);
+                        TractFA{tid} = TrimPerPointProperty(TractFA{tid},keep,npts);
+                        TractMD{tid} = TrimPerPointProperty(TractMD{tid},keep,npts);
+                        TractFE{tid} = TrimPerPointProperty(TractFE{tid},keep,npts);
+                        TractAng{tid} = TrimPerPointProperty(TractAng{tid},keep,npts);
+                        TractGEO{tid} = TrimPerPointProperty(TractGEO{tid},keep,npts);
+                        TractLambdas{tid} = TrimPerPointProperty(TractLambdas{tid},keep,npts);
+                        if(exist('TractsFOD','var') > 0 && length(TractsFOD) >= tid)
+                            TractsFOD{tid} = TrimPerPointProperty(TractsFOD{tid},keep,npts);
+                        end
+                        continue
+                    end
+
                     passed_1 = 0;
                     passed_2 = 0;
                     start_1 = 0;
@@ -4803,7 +5012,7 @@ classdef MRTTrack < handle
             save(output,'-struct','tracts');
         end
 
-          function PerformGRL(varargin)
+       function PerformGRL(varargin)
 
             coptions = varargin;
             mat_file = GiveValueForName(coptions,'mat_file');
@@ -4821,10 +5030,19 @@ classdef MRTTrack < handle
             if(isempty(K))
                 K = 0;
             end
+            offset = GiveValueForName(coptions,'offset');
+            if(isempty(offset))
+                offset = 0;
+            end
 
             normalize_fod = GiveValueForName(coptions,'normalize_fod');
             if(isempty(normalize_fod))
                 normalize_fod = false;
+            end
+
+            backward_compatibility = GiveValueForName(coptions,'backward_compatibility');
+            if(isempty(backward_compatibility))
+                backward_compatibility = false;
             end
 
             data = MRTQuant.EDTI_Data_2_MRIToolkit('mat_file',mat_file,'no_preproc',1);
@@ -4833,22 +5051,56 @@ classdef MRTTrack < handle
             GRL.normalize_fods_wfrac = normalize_fod;
             if(sum(unique(round(data.bvals)) > 500) > 1)
                 fit_dki = 1;
+                disp('Fitting DKI')
             else
                 fit_dki = 0;
             end
+
+            if(max(data.bvals) > 3000 & fit_dki > 0)
+                fit_offset = 1;
+                disp('With offset')
+            else
+                fit_offset = 0;
+            end
+
+            calibration_mask = GiveValueForName(coptions,'calibration_mask');
+            if(isempty(calibration_mask))
+                calibration_mask = data.mask;
+            else
+                disp('Using the provided calibration mask');
+            end
+
+            if(backward_compatibility)
+                fit_offset = 0;
+            end
+
             if(isempty(eigvals))
                 disp('Fitting eigvals / K from the data')
-                [eigvals,K] = MRTTrack.Eigenval_IsoK_WM_FromData(data,data.mask,fit_dki);
+                if(fit_offset)
+                    [eigvals,K,offset] = MRTTrack.Eigenval_IsoK_WM_FromData(data,calibration_mask,fit_dki,fit_offset);
+                    disp(eigvals)
+                    disp(K)
+                    disp(offset)
+                else
+                    [eigvals,K] = MRTTrack.Eigenval_IsoK_WM_FromData(data,calibration_mask,fit_dki);
+                    disp(eigvals)
+                    disp(K)
+                    offset = 0;
+                end
             else
                 disp('Using provided eigvals / K')
             end
             GRL.nDirections = 300;
             GRL.drl_iters = 600;
-            GRL.AddAnisotropicRF_DKI(eigvals,K);
+            GRL.AddAnisotropicRF_DKI(eigvals,K,offset);
             GRL.AddIsotropicRF(0.7e-3);
             GRL.AddIsotropicRF(3e-3);
             GRL.setDeconvMethod('dRL');
-            GRL.setInnerShellWeighting(.2);
+            if(backward_compatibility)
+                GRL.setInnerShellWeighting(.2);
+            else
+                GRL.setInnerShellWeighting(0);
+            end
             GRL.AutomaticDRLDamping();
             GRL.setL2REG(0.1);
             deconv = GRL.PerformDeconv();
@@ -4883,6 +5135,19 @@ for ij=1:2:length(coptions)
         value = coptions{ij+1};
         return
     end
+end
+end
+
+% Helper function to subset a per-point streamline property (vector or
+% matrix, points along rows or columns) to the points in keep
+function prop = TrimPerPointProperty(prop,keep,npts)
+if(isempty(prop))
+    return
+end
+if(size(prop,1) == npts)
+    prop = prop(keep,:);
+elseif(size(prop,2) == npts)
+    prop = prop(:,keep);
 end
 end
 
