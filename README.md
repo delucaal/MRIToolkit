@@ -1,95 +1,170 @@
+<h1 align="center">MRIToolkit</h1>
+
 <p align="center">
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<img src="img/MRIToolkitLogo.png" height="150"/> 
- </a> 
- </p>
- 
-# [MRIToolkit](https://github.com/delucaal/MRIToolkit) [Last update: 03-02-2026 v1.7] 
+  A MATLAB&reg; toolbox for diffusion and quantitative MRI processing — from preprocessing to fiber tractography.
+</p>
 
- ## What is it?
-MRIToolkit is a set of [command line tools](https://github.com/delucaal/MRIToolkit/tree/master/CommandLine) and a MATLAB (R) toolbox to process (diffusion) magnetic resonance imaging (MRI) data. Binaries of the command line version will be provided at some point!
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.8-blue" alt="Version 1.8"/>
+  <img src="https://img.shields.io/badge/MATLAB-toolbox-orange" alt="MATLAB"/>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPLv3-green" alt="License: LGPLv3"/></a>
+  <a href="https://arxiv.org/abs/1910.05372"><img src="https://img.shields.io/badge/cite-Guo%20et%20al.-lightgrey" alt="Citation"/></a>
+</p>
 
-The idea behind MRIToolkit is to integrate [my research output](https://research.umcutrecht.nl/researchers/de-luca/) with existing state-of-the-art methods for (diffusion) MRI processing. 
+> [!WARNING]
+> **MRIToolkit is a research tool and is NOT approved for clinical use.**
 
-## Where do I find it?
-- The MATLAB (R) toolbox is available [here](https://github.com/delucaal/MRIToolkit) on Github!
-- The compiled [command line tools](https://github.com/delucaal/MRIToolkit/tree/master/CommandLine) will be uploaded soon!
+---
 
-## Explore the main functionalities:
-<a href="GettingStarted"> 
-<span style='align:center'> <img src="img/MRIToolkitBanner.png" style="align:center; width:800px;  display: block;  margin-left: auto;  margin-right: auto;"/> </span>
- </a> 
+## Table of contents
 
-The toolbox is referenced for the first time in [Guo et al.](https://arxiv.org/abs/1910.05372). Additionally, please cite the original works corresponding to the steps you use: 
-- [ExploreDTI](http://www.exploredti.com): Leemans, A., Jeurissen, B., Sijbers, J., & Jones, D. K. (2009). ExploreDTI: a graphical toolbox for processing, analyzing, and visualizing diffusion MR data. 17th Annual Meeting of the International Society for Magnetic Resonance in Medicine, Honolulu, Hawaii, USA, 3537.
-- Diffusion MRI pre-processing: ([signal drift correction](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.26124), [Gibbs ringing correction](https://www.ncbi.nlm.nih.gov/pubmed/26142273), motion and eddy currents correction, [B-matrix rotation](https://www.ncbi.nlm.nih.gov/pubmed/19319973), EPI correction, MPPCA denoising)
-- [Diffusion Tensor Imaging (DTI)](https://pubmed.ncbi.nlm.nih.gov/8130344/) and [Diffusion Kurtosis Imaging (DKI)](https://pubmed.ncbi.nlm.nih.gov/15906300/) fit including the [MK-curve method](https://www.ncbi.nlm.nih.gov/pubmed/30978492);
-- Spherical deconvolution using the Constrained Spherical Deconvolution [(CSD)](https://www.ncbi.nlm.nih.gov/pubmed/18583153), [Multi-shell CSD](https://www.sciencedirect.com/science/article/pii/S1053811914006442?via%3Dihub), [damped Richardson Lucy](https://www.ncbi.nlm.nih.gov/pubmed/19781650), the [Generalized Richardson Lucy](https://arxiv.org/abs/1910.05372) and [mFOD](https://www.biorxiv.org/content/10.1101/739136v1);
-- Robust deconvolution of multiple water pools (NNLS/L2NNLS/PL2NNLS) as in [De Luca et al. 2018](https://onlinelibrary.wiley.com/doi/full/10.1002/nbm.3965)
-- Automatic fiber clustering thanks to [WMA pipeline](https://github.com/SlicerDMRI/whitematteranalysis/tree/master/whitematteranalysis)
-- Initial support for interfacing with Python. This is used to link to Scilpy [https://scil-documentation.readthedocs.io/en/latest/tools/recobundles.html](https://scilpy.readthedocs.io/en/latest/).
-- Support for bundle clustering using BundlesSeg/RecoBundlesX [https://scil-documentation.readthedocs.io/en/latest/tools/recobundles.html](https://scil-documentation.readthedocs.io/en/latest/tools/recobundles.html)
+- [Overview](#overview)
+- [Features](#features)
+- [Choosing an interface](#choosing-an-interface)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Toolbox components](#toolbox-components)
+- [Versioning and reproducibility](#versioning-and-reproducibility)
+- [Citation](#citation)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
 
-## Quick installation 
-Please, see [this guide](img/MRIToolkitInstallationNotes.pdf)
-- I have coded most functions to accept Python-like name/value argument couples. To know which arguments to specify, just try the MATLAB help as, for instance,  "help EDTI.LoadNifti"
-- The file naming convention is to always indicate Niftis as .nii, even when they are actually compressed in .nii.gz. The code takes care of that, but expects only .nii as arguments in function calls!
+## Overview
+
+MRIToolkit is a MATLAB&reg; toolbox for processing (diffusion) magnetic resonance imaging (MRI) data. It provides a set of [command line tools](CommandLine) and several libraries that cover all key steps of a diffusion MRI pipeline: preprocessing, signal modelling (DTI, DKI, IVIM and more), estimation of fiber orientations, and fiber tractography.
+
+The goal of MRIToolkit is to integrate [our research output](https://research.umcutrecht.nl/researchers/de-luca/) with established, state-of-the-art methods for (diffusion) MRI processing in a single, consistent framework.
+
+<p align="center">
+  <a href="GettingStarted">
+    <img src="img/MRIToolkitBanner.png" width="800" alt="Overview of MRIToolkit functionalities"/>
+  </a>
+</p>
+
+## Features
+
+**Diffusion MRI preprocessing**
+- [Signal drift correction](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.26124)
+- [Gibbs ringing correction](https://www.ncbi.nlm.nih.gov/pubmed/26142273)
+- MPPCA denoising
+- Motion, eddy current and EPI distortion correction, with [B-matrix rotation](https://www.ncbi.nlm.nih.gov/pubmed/19319973)
+
+**Signal modelling**
+- [Diffusion Tensor Imaging (DTI)](https://pubmed.ncbi.nlm.nih.gov/8130344/)
+- [Diffusion Kurtosis Imaging (DKI)](https://pubmed.ncbi.nlm.nih.gov/15906300/), including the [MK-curve method](https://www.ncbi.nlm.nih.gov/pubmed/30978492)
+- Robust deconvolution of multiple water pools (NNLS / L2NNLS / PL2NNLS), as in [De Luca et al. 2018](https://onlinelibrary.wiley.com/doi/full/10.1002/nbm.3965)
+
+**Spherical deconvolution and tractography**
+- [Constrained Spherical Deconvolution (CSD)](https://www.ncbi.nlm.nih.gov/pubmed/18583153) and [Multi-shell CSD](https://www.sciencedirect.com/science/article/pii/S1053811914006442)
+- [Damped Richardson–Lucy](https://www.ncbi.nlm.nih.gov/pubmed/19781650)
+- [Generalized Richardson–Lucy (GRL)](https://arxiv.org/abs/1910.05372)
+- [mFOD](https://www.biorxiv.org/content/10.1101/739136v1)
+- Fiber tractography, including simultaneous tracking of multiple FODs
+
+**Tract clustering and interoperability**
+- Automatic fiber clustering with the [WhiteMatterAnalysis (WMA)](https://github.com/SlicerDMRI/whitematteranalysis) pipeline
+- Bundle segmentation with [BundleSeg / RecoBundlesX](https://scil-documentation.readthedocs.io/en/latest/tools/recobundles.html)
+- Initial Python interoperability, used to interface with [Scilpy](https://scilpy.readthedocs.io/en/latest/)
+
+## Choosing an interface
+
+| | **Command line tools** | **Core libraries** |
+|---|---|---|
+| **Intended for** | Processing data with as few commands as possible | Advanced features, prototyping, extending the code |
+| **Location** | [`CommandLine/`](CommandLine) | [`Core/`](Core) |
+| **Stability** | Behaviour kept as unchanged as possible across versions | API may change when needed to implement new methods |
+| **Documentation** | [Documented](CommandLine/Readme.md) and actively improved | Limited; use `help` on individual functions |
+
+> [!NOTE]
+> The command line tools currently also require MATLAB. Standalone compiled binaries are planned for a future release.
+
+## Installation
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/delucaal/MRIToolkit.git
+```
+
+Then, in MATLAB, add the toolbox to the path:
+
+```matlab
+cd /path/to/MRIToolkit
+MRIToolkitInit
+```
+
+A step-by-step guide is also available as a [PDF](img/MRIToolkitInstallationNotes.pdf).
+
+### 2. Configure dependencies
+
+| Dependency | Required for | Notes |
+|---|---|---|
+| [Elastix](https://elastix.lumc.nl/) | Image registration (motion / eddy / EPI correction) | **Required.** See setup below. |
+| [NODDI toolbox](http://mig.cs.ucl.ac.uk/index.php?n=Tutorial.NODDImatlab) | mFOD | Optional. Add it to the MATLAB path. |
+| [ExploreDTI](http://www.exploredti.com) | Visualization of tractography and other results | Optional. All ExploreDTI functions needed for processing are already bundled. |
+| Visor | Visualization of tractography | Optional. A fast visualization tool currently under development by our group. |
+
+**Elastix setup**
+
+1. Obtain the Elastix executables in one of the following ways:
+   - let MRIToolkit download them for you by running `ImageRegistrations.DownloadElastix()` in MATLAB;
+   - download pre-built executables for your platform [here](https://surfdrive.surf.nl/files/index.php/s/v8YMk8M49rCMB2q);
+   - compile Elastix yourself.
+2. Copy [`init/TemplateMRIToolkitDefineLocalVars.m`](init/TemplateMRIToolkitDefineLocalVars.m) to your default MATLAB user folder (e.g. `~/Documents/MATLAB`) and rename it to `MRIToolkitDefineLocalVars.m`.
+3. Edit that file and set `MRIToolkit.Elastix.Location` to the folder containing the Elastix executables.
 
 ## Getting started
-Examples of some functionalities can be found in [here](https://github.com/delucaal/MRIToolkit/tree/master/GettingStarted)
 
-###### Requirements:
-- MRIToolkit relies on a couple of third party dependencies:
-  - Elastix: 
-    - 1) Either compile your own version or grab the executables for your platform [here](https://surfdrive.surf.nl/files/index.php/s/v8YMk8M49rCMB2q). 
-    - 2) Copy the file "TemplateMRIToolkitDefineLocalVars.m" to your MATLAB default folder (user/MATLAB or Documents/MATLAB), rename the file as "MRIToolkitDefineLocalVars.m". 
-    - 3) Edit the script, adjusting the variable MRIToolkit.Elastix.Location as needed.
-  - NODDI toolbox: if you would like to try the mFOD method, you will need to add the [NODDI toolbox](http://mig.cs.ucl.ac.uk/index.php?n=Tutorial.NODDImatlab) to the MATLAB path.
-  - ExploreDTI: While MRIToolkit is entirely self-sufficient (e.g. all needed ExploreDTI functions are bundled and adapted), the visualization of fiber tractograhy and other results will need ExploreDTI. Get it for free from [Alexander Leemans](www.exploredti.com).
+- Worked examples are available in [`GettingStarted/`](GettingStarted).
+- Usage of each command line tool is described in [`CommandLine/Readme.md`](CommandLine/Readme.md).
+- Most functions accept MATLAB name/value argument pairs. Use the built-in help to list the available options, e.g.:
 
-###### Notes:
-- **MRIToolkit is NOT approved for clinical use**
-- This code is a work in progress. It will be updated without notice to ensure bug-fixes and the inclusion of best available methods
+  ```matlab
+  help MRTQuant.LoadNifti
+  ```
 
-###### License:
-- This software is distributed under the LGPLv3 license (https://opensource.org/licenses/lgpl-3.0.html).
+> [!IMPORTANT]
+> Always refer to NIfTI files with the `.nii` extension in function calls, even when the file on disk is compressed (`.nii.gz`). Compression is handled internally.
 
-###### Keywords:
-- Magnetic Resonance Imaging (MRI)
-- Image segmentation
-- T1 quantification, Inversion Recovery
-- T2 quantification, spin echo multi echo
-- Extended Phase Graphs
-- Diffusion MRI (dMRI) - Diffusion Tensor Imaging (DTI) - Diffusion Kurtosis Imaging (DKI)
-- dMRI preprocessing - motion correction - eddy currents correction - EPI distortions correction
-- Fiber tractography - Constrained Spherical Deconvolution (CSD) - Generalized Richardson Lucy (GRL) - mFOD
-- Laplacian fit - Spectral Fit - Robust Deconvolution
-- Automatic tractography clustering
+## Toolbox components
 
-## Toolbox components  [Content to be updated]
-###### Ready to use:
-- [x] **'ExploreDTIInterface'**: I am pleased to announce that MRIToolkit now contains, distributes and develops many functions originally developed as part of [ExploreDTI](www.exploredti.com). They are here available as a consolidated library and are planned to also become command line tools. A big thank to [Alexander Leemans](http://providi-lab.org) and Ben Jeurissen for this! <br><img src="img/EDTICollaborationLogo.png" style="width:300px"/>
-- [x] **'SphericalDeconvolution'**: Methods used for two novel deconvolution methods we developed, namely the [Generalized Richardson Lucy](https://arxiv.org/abs/1910.05372) and [mFOD](https://www.biorxiv.org/content/10.1101/739136v1). Some of the functions here included have been taken from [Hardi Tools](https://www.neuroimagen.es/webs/hardi_tools/) of Erick Canales-Rodriguez.
-- - [x] **'LesionEditor'**: a graphical user interface to visualise and edit segmentations of 3D MRI images, originally designed for delineation of multiple-sclerosis lesions on fluid attenuated inversion recovery (FLAIR) images. Requires MATLAB R2018a or newer. **Documentation coming soon**
-- [x] **'NiftiIO_basic'**: Basic Nifti input/output, including code originally written by [Jimmy Shen](https://nl.mathworks.com/matlabcentral/fileexchange/8797-tools-for-nifti-and-analyze-image)
-- [x] **'DW_basic'**: Utilities to load / manipulate / save dMRI data
-- [x] **'OptimizationMethods'**: Classes and functions for numeric optimisation methods
-- [x] **'Relaxometry'**: Classes for T1/T2 quantification using inversion-recovery / spin-echo multi-echo data
-- [x] **'ThirdParty'**: Utilities from third parties used in other scripts. Includes EPG code from [Brian Hargreaves](http://web.stanford.edu/~bah/software/epg/)
-- [x] **'ImageRegistrations'**: Image registration utils based on [Elastix](https://www.ncbi.nlm.nih.gov/pubmed/19923044)
-- [x] **'GettingStarted'**: Small examples showcasing functionalities of MRIToolkit.
-###### Being integrated and coming soon:
-- [ ] **'Diffusion_basic'**: Class for (basic) dMRI quantification
-- [ ] **'DW_IVIMDTDK_I'**: Diffusion MRI fit utilities - IVIM, DT, DKI - used in [De Luca et al. 2017](https://www.ncbi.nlm.nih.gov/pubmed/27538923)
-- [ ] **'Dicom_utils'**: Tools for handling unconventional or buggy DICOMs
+| Component | Description |
+|---|---|
+| [`CommandLine`](CommandLine) | One-call functions that together form a complete diffusion MRI processing pipeline (NIfTI in, NIfTI out). Used in multiple studies and kept stable across versions. |
+| [`Core/MRTQuant`](Core/MRTQuant.m) | Core functionality: NIfTI I/O, preprocessing, DTI/DKI quantification. |
+| [`Core/MRTTrack`](Core/MRTTrack.m) | Spherical deconvolution and tractography, including GRL, mFOD and newer methods under development. Includes functions adapted from [HARDI Tools](https://www.neuroimagen.es/webs/hardi_tools/) by Erick Canales-Rodríguez. |
+| [`Core/MRT_Library`](Core/MRT_Library.m) | Heavily modified ExploreDTI functions and methods under active development. |
+| [`ExploreDTIInterface`](ExploreDTIInterface) | Consolidated library of functions from [ExploreDTI](http://www.exploredti.com), included and adapted. |
+| [`ImageRegistrations`](ImageRegistrations) | Image registration utilities based on [Elastix](https://www.ncbi.nlm.nih.gov/pubmed/19923044). |
+| [`ThirdParty`](ThirdParty) | Third-party utilities, including EPG code by [Brian Hargreaves](http://web.stanford.edu/~bah/software/epg/). |
 
-- [ ] **'MixedCodeUtils'**: 'Useful general purpose functions
-- [ ] **'MRIfoundation'**: Classes for MRI sequences abstraction
-- [ ] **'EPG_simulator'**: Classes for EPG simulations
+## Versioning and reproducibility
 
-###### Not yet planned for release (contact me directly if interested):
-- **'dfMRI'**, Diffusion fMRI utilities used in [De Luca et al. 2019](https://onlinelibrary.wiley.com/doi/full/10.1002/hbm.24758)
+MRIToolkit is under active development and is updated regularly with bug fixes and new methods; the library API in particular may change between releases. See the [Changelog](Changelog.md) for details.
+
+> [!CAUTION]
+> **Do not mix outputs from different versions of MRIToolkit within the same study**, even when using only the command line tools. They rely internally on the core libraries, whose outputs may change across versions.
+
+## Citation
+
+If you use MRIToolkit in your research, please cite the work in which it was first introduced:
+
+> Guo F., Leemans A., Viergever M. A., Dell'Acqua F., De Luca A. *Generalized Richardson-Lucy (GRL) for analyzing multi-shell diffusion MRI data.* [arXiv:1910.05372](https://arxiv.org/abs/1910.05372)
+
+Please also cite the original publications of the specific methods you use (linked in [Features](#features)), as well as ExploreDTI:
+
+> Leemans A., Jeurissen B., Sijbers J., Jones D. K. *ExploreDTI: a graphical toolbox for processing, analyzing, and visualizing diffusion MR data.* Proc. 17th Annual Meeting of the ISMRM, Honolulu, Hawaii, USA, 2009, p. 3537.
+
+## Acknowledgements
+
+MRIToolkit partly builds on the codebase of [ExploreDTI](http://www.exploredti.com). Many thanks to Alexander Leemans and Ben Jeurissen for making this possible.
+
+## License
+
+MRIToolkit is distributed under the [GNU Lesser General Public License v3.0 (LGPLv3)](LICENSE).
+
+---
 
 <p align="center">
-Alberto De Luca - First published in 2019
+  &copy; 2019–2026 Alberto De Luca
 </p>

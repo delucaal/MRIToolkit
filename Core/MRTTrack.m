@@ -1,9 +1,9 @@
 %%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
-%%% Alberto De Luca - alberto@isi.uu.nl $%%%
+%%% Alberto De Luca - a.deluca-2@umcutrecht.nl $%%%
 %%% Distributed under the terms of LGPLv3  %%%
 
 % MRTTrack (former Spherical deconvolution) class - including GRL and mFOD
-% A. De Luca - UMC Utrecht - 28/10/2019 - alberto@isi.uu.nl -
+% A. De Luca - UMC Utrecht - 28/10/2019 - a.deluca-2@umcutrecht.nl -
 % alberto.deluca.06@gmail.com
 % First version: 28/10/2019
 
@@ -19,6 +19,7 @@ classdef MRTTrack < handle
         rf_indices_hr;
         rf_models;
         L2LSQ_reg = 0.1;
+        LASSO_alpha = 0.9;
         LRKernel;
         HRKernel;
         weighted_LRKernel;
@@ -34,6 +35,8 @@ classdef MRTTrack < handle
         drl_iters = 200;
         stdReconDirections;
         normalize_fods_wfrac = false;
+        sh_basis = 0; % if SH are used, which basis to use (0=EDTI, 1=DIPY, 2=MRTRIX)
+        preserve_header = false; % whether to preserve the original NIFTI header
     end
     
     methods
@@ -112,7 +115,7 @@ classdef MRTTrack < handle
             end
         end
         
-        function obj = AddIsotropicRF(obj,D)
+        function obj = AddIsotropicRF(obj,D,K,Off)
             % Add an isotropic response function (i.e. CSF) to the
             % deconvolution matrix. These should be add only after all
             % anisotropic RFs have been added.
@@ -121,10 +124,14 @@ classdef MRTTrack < handle
                 warning('Cannot initialize RFs if data has not been set. Bailing out.');
                 return
             end
+            if(exist('K','var') < 1)
+                K = 0;
+                Off = 0;
+            end
             obj.n_isotropic = obj.n_isotropic+1;
             IndexHR = size(obj.HRKernel,2)+1;
             IndexLR = size(obj.LRKernel,2)+1;
-            [~,lLRKernel,lHRKernel] = mDRLMT_MakeDKIKernel_multicomp(obj.data,10,[1.7e-3 0.5e-3 0.5e-3],0,0,D,1);
+            [~,lLRKernel,lHRKernel] = mDRLMT_MakeDKIKernel_multicomp(obj.data,10,[1.7e-3 0.5e-3 0.5e-3],K,Off,D,0);
             if(~isempty(obj.LRKernel))
                 obj.LRKernel(:,IndexLR) = single(lLRKernel(:,end));
                 obj.HRKernel(:,IndexHR) = single(lHRKernel(:,end));
@@ -187,9 +194,58 @@ classdef MRTTrack < handle
             end
             obj.rf_indices_lr(end+1) = {IndexLR};
             obj.rf_indices_hr(end+1) = {IndexHR};
-            obj.rf_models(end+1) = {'DKI'};
+            obj.rf_models(end+1) = {sprintf('DKI %.4f %.4f %.4f %.2f %.2f',EigenValues(1),EigenValues(2),EigenValues(3),MeanKurtosis,Offset)};
         end
-        
+
+        function [obj,success] = AddAnisotropicRF_StandardModel(obj,AD_Stick,EigenValuesZeppelin,fraction,dotc)
+            % Add an anisotropic RF based on the WM standard model. This must be
+            % added before any isotropic RF. 
+            success = -1;
+            if(isempty(obj.data))
+                warning('Cannot initialize RFs if data has not been set. Bailing out.');
+                return
+            end
+            if(obj.n_isotropic ~= 0)
+                warning('Please add all anisotropic RFs before any isotropic component.');
+                return
+            end
+            pass_data = obj.data;
+            pass_data.bvecs(:,3) = -pass_data.bvecs(:,3);
+            if(exist('dotc','var') < 1)
+                dotc = 0;
+            end
+            [~,lLRKernel,lHRKernel] = mDRLMT_MakeSMKernel_multicomp(pass_data,obj.nDirections,AD_Stick,EigenValuesZeppelin,fraction,0,dotc);
+
+            ubvals = unique(round(obj.data.bvals));
+            for ibv=2:length(ubvals)
+                max_bval = abs(obj.data.bvals-ubvals(ibv)) < 1/10*ubvals(ibv);
+                min_bval = abs(obj.data.bvals-ubvals(ibv-1)) < 1/10*ubvals(ibv-1);
+                if(max(mean(lHRKernel(max_bval,:),1)) > ...
+                        max(mean(lHRKernel(min_bval,:),1)))
+                    disp('Invalid parameters combination');
+                    return
+                end
+            end
+
+            obj.n_anisotropic = obj.n_anisotropic+1;
+            IndexHR = size(obj.HRKernel,2)+1:size(obj.HRKernel,2)+obj.nDirections;
+            IndexLR = size(obj.LRKernel,2)+1:size(obj.LRKernel,2)+size(lLRKernel,2);
+            %             % Test normalization
+            % lLRKernel = lLRKernel/sum(lLRKernel(:,1));
+            % lHRKernel = lHRKernel/sum(lHRKernel(:,1));
+
+            if(~isempty(obj.LRKernel))
+                obj.LRKernel(:,IndexLR) = lLRKernel;
+                obj.HRKernel(:,IndexHR) = lHRKernel;
+            else
+                obj.LRKernel = lLRKernel;
+                obj.HRKernel = lHRKernel;
+            end
+            obj.rf_indices_lr(end+1) = {IndexLR};
+            obj.rf_indices_hr(end+1) = {IndexHR};
+            obj.rf_models(end+1) = {sprintf('StandardModel %.4f %.4f %.4f %.2f',AD_Stick,EigenValuesZeppelin(1:2),fraction)};
+            success = 1;
+        end        
         function obj = AddAnisotropicRF_NODDI(obj,noddi_parameters)
             % Add an anisotropic RF based on the NODDI model. These can be
             % added only before any isotropic RF.
@@ -231,13 +287,7 @@ classdef MRTTrack < handle
             if(nargin < 2)
                 TGT_ADC = 0.7e-3;
             end
-            %             if(~isempty(obj.rf_models))
-            %                for rf_id=1:length(obj.rf_models)
-            %                   if(strcmp(obj.rf_models{rf_id},'ADC') > 0)
-            %                       TGT_ADC =
-            %                   end
-            %                end
-            %             end
+
             obj.NN_L = get_drl_nn_heuristic(obj.LRKernel,max(obj.data.bvals),TGT_ADC);
             obj.NN_H = get_drl_nn_heuristic(obj.HRKernel,max(obj.data.bvals),TGT_ADC);
         end
@@ -364,6 +414,9 @@ classdef MRTTrack < handle
                         NormFactor = mean(Stot(obj_copy.data.bvals<=min_bval));
                         %                         S0(x) = NormFactor;
                         Stot = Stot/NormFactor;
+                        if(NormFactor == 0 || any(~isfinite(Stot)))
+                            continue
+                        end
                         
                         Stot_w = Stot.*obj_copy.shell_weight; % Weight the lower shells
                         
@@ -392,7 +445,11 @@ classdef MRTTrack < handle
                             elseif(DeconvMethodCode == 6)
                                 fODFC = sph_deconv_tv_motor_all(DS, LLRKernel(fit_data,:), zeros(size(obj_copy.weighted_LRKernel,2)-NC,1), obj_copy.drl_iters, 1, 'SMF-SENSE-based');
                             elseif(DeconvMethodCode == 7)
-                                fODFC = lasso(LLRKernel(fit_data,:),DS,'Alpha',0.5,'Lambda',obj_copy.L2LSQ_reg);
+                                try
+                                    fODFC = lasso(LLRKernel(fit_data,:),DS,'Alpha',obj_copy.LASSO_alpha,'Lambda',obj_copy.L2LSQ_reg);
+                                catch
+                                    continue
+                                end
                             elseif(DeconvMethodCode == 8)
                                 fODFC = MRT_Library.ConstrainedDeconvolution(LLRKernel(fit_data,:),DS,obj_copy.L2LSQ_reg);
                             end
@@ -444,7 +501,7 @@ classdef MRTTrack < handle
                         elseif(DeconvMethodCode == 6)
                             fODF = sph_deconv_tv_motor_all(DS, LHRKernel(fit_data,:), zeros(size(obj_copy.weighted_HRKernel,2)-NC,1), obj_copy.drl_iters, 1, 'SMF-SENSE-based');
                         elseif(DeconvMethodCode == 7)
-                            fODF = lasso(LHRKernel(fit_data,:),DS,'Alpha',0.5,'Lambda',obj_copy.L2LSQ_reg);
+                            fODF = lasso(LHRKernel(fit_data,:),DS,'Alpha',obj_copy.LASSO_alpha,'Lambda',obj_copy.L2LSQ_reg);
                         elseif(DeconvMethodCode == 8)
                             fODF = MRT_Library.ConstrainedDeconvolution(LHRKernel(fit_data,:),DS,obj_copy.L2LSQ_reg);
                         end
@@ -562,7 +619,699 @@ classdef MRTTrack < handle
             obj.data.img = permute(obj.data.img,[2 1]);
             obj.data.img = reshape(obj.data.img,siz); %
         end
+
+        function output = PerformDeconvWithIterativeNNLS(obj,nof_workers,low_mem_mode)
+            % Actually perform the deconvolution. All parameters must be set
+            % before hand using the dedicated functions. Output is a structure
+            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
+            % meant to be compatible with ExploreDTI-based fiber tractography.
+            
+            if(nargin < 2)
+                myCluster = parcluster('local');
+                nof_workers = myCluster.NumWorkers;
+            end
+            if(nargin < 3)
+                low_mem_mode = 0;
+            end
+            
+            if(~obj.isInitialized())
+                warning('Not all conditions are met to perform the deconvolution. Make sure you setted all needed parameters.');
+                output = [];
+                return
+            end
+            
+            siz = obj.data_size;
+            if(~ismatrix(obj.data.img))
+                obj.data.img = reshape(obj.data.img,siz(1)*siz(2)*siz(3),siz(4)); % st(133)* ~isnan(FA)
+                obj.data.img = permute(obj.data.img,[2 1]);
+            end
+            [st,sm] = size(obj.data.img);
+            
+            NC = obj.n_isotropic;
+            ANC = obj.n_anisotropic;
+            
+            nreconstruction_vertices = size(obj.HRKernel,2)-NC;
+            nreconstruction_vertices_lr = size(obj.LRKernel,2)-NC;
+            
+            %             fprintf('Determining NN: %.3f for LR and %.3f for HR %s',obj.NN_L, obj.NN_H, newline);
+            
+            obj.setInnerShellWeighting(obj.inner_shells_weight);
+            %             weighted_LRKernel = obj.LRKernel;
+            %             weighted_HRKernel = obj.HRKernel;
+            
+            fractions = zeros([sm NC+ANC],'single');
+            if(low_mem_mode == 0)
+                WM_fod = zeros([sm obj.nDirections],'single');
+            else
+                WM_fod = sparse([sm obj.nDirections],'single');
+            end
+            RSS = zeros([sm 1],'single');
+            %             S0 = zeros([sm 1],'single');
+            
+            N = sm;
+            op_e2 = optimset('TolX',1e-2);
+            op = optimset('TolX',1e-6);
+            max_discarded_vols = round(obj.max_outlier_rejection*st);
+            
+            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            if(DeconvMethodCode == -1)
+                warning('Unsupported deconvolution method.');
+                return;
+            end
+            
+            TheTol = 1e-3;
+            tic
+            
+            min_bval = min(obj.data.bvals);
+            
+            fODF0_HR = zeros(nreconstruction_vertices+NC,1,'single');
+            % fODF0_HR = fODF0_HR/sum(fODF0_HR);
+            
+            LHRKernel = obj.weighted_HRKernel;
+            UHRKernel = obj.HRKernel;
+            
+            max_voxels_per_worker = 3e4;
+            mask_vector = find(obj.data.mask > 0);
+            nruns = ceil(length(mask_vector)/max_voxels_per_worker);
+            for run=1:nruns
+                disp(['Run ' num2str(run) ' of ' num2str(nruns)])
+                indices = (1+(run-1)*max_voxels_per_worker):min(run*max_voxels_per_worker,...
+                    length(mask_vector));
+                Nindices = length(indices);
+                obj_copy = MRTTrack('data',obj.data);
+                props = properties(obj);
+                for k = 1:length(props)
+                    if isprop(obj_copy,props{k})
+                        obj_copy.(props{k}) = obj.(props{k});
+                    end
+                end
+                obj_copy.data.img = obj_copy.data.img(:,mask_vector(indices));
+                obj_copy.data.mask = obj_copy.data.mask(mask_vector(indices));
+                l_fractions = zeros([Nindices size(fractions,2)],'single');
+                l_WM_fod = zeros([Nindices obj_copy.nDirections],'single');
+                l_RSS = zeros([Nindices 1],'single');
+                
+                parfor (x=1:Nindices,nof_workers)
+                                        % for x=1:Nindices
+
+                    Stot = obj_copy.data.img(:,x);
+                    fit_data = true(size(Stot));
+                    
+                    % This normalization assumes there is some b=0s/mm2 data. It is not
+                    % essential to do it as long as fractions is normalized at the end
+                    NormFactor = mean(Stot(obj_copy.data.bvals<=min_bval));
+                    %                         S0(x) = NormFactor;
+                    Stot = Stot/NormFactor;
+                    if(NormFactor == 0 || any(~isfinite(Stot)))
+                        continue
+                    end
+                    
+                    Stot_w = Stot.*obj_copy.shell_weight; % Weight the lower shells
+                    
+                    Signal2Fit = Stot_w;
+                    SelectedDictionary = [];
+                    SelectedDictionaryColumns = [];
+                    res_thr = 0.9; % 10% improvement
+                    NPeaks = 0;
+                    MaxPeaks = 5;
+                    residuals = inf(MaxPeaks,1);
+                    for peak=1:MaxPeaks   
+                        % [order1,min_cost1] = MRT_Library.FindBestFittingAtom(LHRKernel,Signal2Fit);
+                        [order2,min_cost2] = MRT_Library.FindBestFittingAtoms(LHRKernel,Signal2Fit);
+                        % if(min_cost1 < min_cost2(1))
+                        %     order = order1;
+                        % else
+                        %     order = order2;
+                        % end
+                        order = order2;
+                        SelectedDictionary = cat(2,SelectedDictionary,LHRKernel(:,order(1)));
+                        SelectedDictionaryColumns = cat(2,SelectedDictionaryColumns,order(1));
+                        SelectedFit = lsqnonneg(double(SelectedDictionary),double(Stot_w));
+                        Signal2Fit = Stot_w-SelectedDictionary*SelectedFit;
         
+                        residuals(peak) = mean((Signal2Fit).^2);%-2*log(sum((Signal2Fit).^2))+peak*log(length(Signal2Fit));%+mean(I>0);
+                        % Signal2Fit = max(Signal2Fit,0);
+                        if(peak > 1 && residuals(peak) > residuals(peak-1))%residuals(peak) / residuals(peak-1) > res_thr)
+                            residuals(peak) = nan;
+                            break;
+                        end     
+                        NPeaks = NPeaks + 1;
+                    end
+        
+                    SelectedDictionary = SelectedDictionary(:,1:NPeaks);
+                    SelectedDictionaryColumns = SelectedDictionaryColumns(1:NPeaks);
+                    I = lsqnonneg(double(SelectedDictionary),double(Stot_w));
+                    fODFC = fODF0_HR;
+                    fODFC(SelectedDictionaryColumns) = I;
+                    if(ANC > 1)
+                        F = reshape(fODFC(1:end-NC),ANC,obj_copy.nDirections);
+                        FR = sum(F,2);
+                        F = sum(F,1);
+                        l_fractions(x,:) = [FR; fODFC(end-NC+1:end)];
+                    else
+                        F = fODFC(1:end-NC);
+                        l_fractions(x,:) = [sum(F); fODFC(end-NC+1:end)];
+                    end
+
+                    l_WM_fod(x,:) = single(F);
+                end
+                WM_fod(mask_vector(indices),:) = l_WM_fod;
+                fractions(mask_vector(indices),:) = l_fractions;
+                RSS(mask_vector(indices)) = l_RSS;
+            end
+
+            % Reshape data
+            toc
+            
+            fsum = sum(fractions,2);
+            for ij=1:size(fractions,2)
+                fractions(:,ij) = fractions(:,ij) ./ (fsum+eps);
+            end
+            
+            output.fractions = reshape(fractions,[siz(1:3),size(fractions,2)]);
+            
+            %             WM_fod_max = max(WM_fod,[],2);
+            %             WM_fod_normalized = WM_fod;
+            %             WM_fod_val = mean(WM_fod_max(fractions(:,1) > 0.7*max(WM_fod_max(:)))); % 20/12/2017
+            %             for ij=1:size(WM_fod_normalized,2)
+            %                 WM_fod_normalized(:,ij) = WM_fod_normalized(:,ij) / WM_fod_val;% .* fractions(:,1); % 20/12/2017
+            %             end
+            
+            output.RSS = reshape(RSS,siz(1:3));
+            clear RSS;
+            output.FOD = reshape(WM_fod,[siz(1:3),size(WM_fod,2)]);
+            clear WM_fod;
+            %             output.FOD_norm = reshape(WM_fod_normalized,[siz(1:3),size(WM_fod_normalized,2)]);
+            %             clear WM_fod_normalized;
+            
+            obj.data.img = permute(obj.data.img,[2 1]);
+            obj.data.img = reshape(obj.data.img,siz); %            
+        end
+
+        function output = PerformDeconvWithIterativeNNLS_test2(obj,nof_workers,low_mem_mode,orientations_dictionary)
+            % Actually perform the deconvolution. All parameters must be set
+            % before hand using the dedicated functions. Output is a structure
+            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
+            % meant to be compatible with ExploreDTI-based fiber tractography.
+            
+            if(nargin < 2)
+                myCluster = parcluster('local');
+                nof_workers = myCluster.NumWorkers;
+            end
+            if(nargin < 3)
+                low_mem_mode = 0;
+            end
+            
+            if(~obj.isInitialized())
+                warning('Not all conditions are met to perform the deconvolution. Make sure you setted all needed parameters.');
+                output = [];
+                return
+            end
+            
+            siz = obj.data_size;
+            if(~ismatrix(obj.data.img))
+                obj.data.img = reshape(obj.data.img,siz(1)*siz(2)*siz(3),siz(4)); % st(133)* ~isnan(FA)
+                obj.data.img = permute(obj.data.img,[2 1]);
+            end
+            [st,sm] = size(obj.data.img);
+            
+            NC = obj.n_isotropic;
+            ANC = obj.n_anisotropic;
+            
+            nreconstruction_vertices = size(obj.HRKernel,2)-NC;
+            nreconstruction_vertices_lr = size(obj.LRKernel,2)-NC;
+            
+            if(nargin < 4)
+                orientations_dictionary = 1:size(obj.HRKernel,2);
+            end
+            
+            %             fprintf('Determining NN: %.3f for LR and %.3f for HR %s',obj.NN_L, obj.NN_H, newline);
+            
+            obj.setInnerShellWeighting(obj.inner_shells_weight);
+            %             weighted_LRKernel = obj.LRKernel;
+            %             weighted_HRKernel = obj.HRKernel;
+            
+            fractions = zeros([sm NC+ANC],'single');
+            if(low_mem_mode == 0)
+                WM_fod = zeros([sm obj.nDirections],'single');
+            else
+                WM_fod = sparse([sm obj.nDirections],'single');
+            end
+            RSS = zeros([sm 1],'single');
+            %             S0 = zeros([sm 1],'single');
+            
+            N = sm;
+            op_e2 = optimset('TolX',1e-2);
+            op = optimset('TolX',1e-6);
+            max_discarded_vols = round(obj.max_outlier_rejection*st);
+            
+            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            if(DeconvMethodCode == -1)
+                warning('Unsupported deconvolution method.');
+                return;
+            end
+            
+            TheTol = 1e-3;
+            tic
+            
+            min_bval = min(obj.data.bvals);
+            
+            fODF0_HR = zeros(nreconstruction_vertices+NC,1,'single');
+            % fODF0_HR = fODF0_HR/sum(fODF0_HR);
+            
+            LHRKernel = obj.weighted_HRKernel;
+            UHRKernel = obj.HRKernel;
+            
+            max_voxels_per_worker = 3e4;
+            mask_vector = find(obj.data.mask > 0);
+            nruns = ceil(length(mask_vector)/max_voxels_per_worker);
+            for run=1:nruns
+                disp(['Run ' num2str(run) ' of ' num2str(nruns)])
+                indices = (1+(run-1)*max_voxels_per_worker):min(run*max_voxels_per_worker,...
+                    length(mask_vector));
+                Nindices = length(indices);
+                obj_copy = MRTTrack('data',obj.data);
+                props = properties(obj);
+                for k = 1:length(props)
+                    if isprop(obj_copy,props{k})
+                        obj_copy.(props{k}) = obj.(props{k});
+                    end
+                end
+                obj_copy.data.img = obj_copy.data.img(:,mask_vector(indices));
+                obj_copy.data.mask = obj_copy.data.mask(mask_vector(indices));
+                l_fractions = zeros([Nindices size(fractions,2)],'single');
+                l_WM_fod = zeros([Nindices obj_copy.nDirections],'single');
+                l_RSS = zeros([Nindices 1],'single');
+                
+                parfor (x=1:Nindices,nof_workers)
+                                        % for x=1:Nindices
+
+                    Stot = obj_copy.data.img(:,x);
+                    fit_data = true(size(Stot));
+                    
+                    % This normalization assumes there is some b=0s/mm2 data. It is not
+                    % essential to do it as long as fractions is normalized at the end
+                    NormFactor = mean(Stot(obj_copy.data.bvals<=min_bval));
+                    %                         S0(x) = NormFactor;
+                    Stot = Stot/NormFactor;
+                    if(NormFactor == 0 || any(~isfinite(Stot)))
+                        continue
+                    end
+                    
+                    Stot_w = Stot.*obj_copy.shell_weight; % Weight the lower shells
+                    
+                    OriginalKernel = LHRKernel;
+                    OriginalParameters = orientations_dictionary;
+                    
+                    AvailableOrientations = true(1,size(OriginalKernel,2));
+                    
+                    LocalKernel = [];
+                    LocalKernelIndices = [];
+                    
+                    MaxFibers = 5;
+                    CoeffThreshold = 0.05;
+                    ImprovementThreshold = 0.99;
+                    ResidualSignal = Stot_w;
+
+                    for iter=1:MaxFibers
+                    
+                        % NNLS on the remaining dictionary
+                        CandidateKernel = OriginalKernel(:,AvailableOrientations);
+                    
+                        % [max_val,local_idx] = max(coeff);
+                        coeff = lsqnonneg(double(CandidateKernel(fit_data,:)), ...
+                                          double(ResidualSignal(fit_data)));
+                        SignalFit = CandidateKernel*coeff;
+    
+                        importance = zeros(size(coeff));
+                        
+                        for k = 1:length(coeff)
+                        
+                            if coeff(k)==0
+                                continue
+                            end
+                        
+                            tmp = coeff;
+                            tmp(k) = 0;
+                            importance(k) = mean( ...
+                                (SignalFit - CandidateKernel*tmp).^2);
+                        
+                        end
+                        
+                        importance = importance / max(importance);
+                        [max_val,local_idx] = max(importance);
+    
+                        if max_val < CoeffThreshold
+                            break
+                        end
+                    
+                        % Recover the original column index
+                        AvailableIdx = find(AvailableOrientations);
+                    
+                        selected_idx = AvailableIdx(local_idx);
+                    
+                        % Add atom to the active set
+                        LocalKernel = [LocalKernel, OriginalKernel(:,selected_idx)];
+                        LocalKernelIndices = [LocalKernelIndices, selected_idx];
+                    
+                        % Refit the complete active set
+                        CurrentCoeff = lsqnonneg( ...
+                            double(LocalKernel(fit_data,:)), ...
+                            double(Stot_w(fit_data)));
+                    
+                        CurrentFit = LocalKernel*CurrentCoeff;
+                    
+                        CurrentRes = mean( ...
+                            (Stot_w(fit_data) ...
+                            - CurrentFit(fit_data)).^2);
+                    
+                        % Check whether the last atom was useful
+                        if size(LocalKernel,2) > 1
+                    
+                            PreviousKernel = LocalKernel(:,1:end-1);
+                    
+                            PreviousCoeff = lsqnonneg( ...
+                                double(PreviousKernel(fit_data,:)), ...
+                                double(Stot_w(fit_data)));
+                    
+                            PreviousFit = PreviousKernel*PreviousCoeff;
+                    
+                            PreviousRes = mean( ...
+                                (Stot_w(fit_data) ...
+                                - PreviousFit(fit_data)).^2);
+                    
+                            if CurrentRes > ImprovementThreshold*PreviousRes
+                    
+                                LocalKernel = LocalKernel(:,1:end-1);
+                                LocalKernelIndices = LocalKernelIndices(1:end-1);
+                    
+                                break
+                    
+                            end
+                        end
+                    
+                        ResidualSignal = Stot_w - CurrentFit/3;
+                        % Remove the entire orientation group
+                        SelectedOrientation = orientations_dictionary(selected_idx);
+                    
+                        AvailableOrientations( ...
+                            orientations_dictionary==SelectedOrientation) = false;
+                    
+                    end
+        
+                    % Final coefficients
+                    fODFC = zeros(size(OriginalKernel,2),1);
+                    
+                    if ~isempty(LocalKernel)
+                    
+                        FinalCoeff = lsqnonneg( ...
+                            double(LocalKernel(fit_data,:)), ...
+                            double(Stot_w(fit_data)));
+                    
+                        fODFC(LocalKernelIndices) = FinalCoeff;
+                    
+                    end
+
+                    if(ANC > 1)
+                        F = reshape(fODFC(1:end-NC),ANC,obj_copy.nDirections);
+                        FR = sum(F,2);
+                        F = sum(F,1);
+                        l_fractions(x,:) = [FR; fODFC(end-NC+1:end)];
+                    else
+                        F = fODFC(1:end-NC);
+                        l_fractions(x,:) = [sum(F); fODFC(end-NC+1:end)];
+                    end
+
+                    l_WM_fod(x,:) = single(F);
+                end
+                WM_fod(mask_vector(indices),:) = l_WM_fod;
+                fractions(mask_vector(indices),:) = l_fractions;
+                RSS(mask_vector(indices)) = l_RSS;
+            end
+
+            % Reshape data
+            toc
+            
+            fsum = sum(fractions,2);
+            for ij=1:size(fractions,2)
+                fractions(:,ij) = fractions(:,ij) ./ (fsum+eps);
+            end
+            
+            output.fractions = reshape(fractions,[siz(1:3),size(fractions,2)]);
+            
+            %             WM_fod_max = max(WM_fod,[],2);
+            %             WM_fod_normalized = WM_fod;
+            %             WM_fod_val = mean(WM_fod_max(fractions(:,1) > 0.7*max(WM_fod_max(:)))); % 20/12/2017
+            %             for ij=1:size(WM_fod_normalized,2)
+            %                 WM_fod_normalized(:,ij) = WM_fod_normalized(:,ij) / WM_fod_val;% .* fractions(:,1); % 20/12/2017
+            %             end
+            
+            output.RSS = reshape(RSS,siz(1:3));
+            clear RSS;
+            output.FOD = reshape(WM_fod,[siz(1:3),size(WM_fod,2)]);
+            clear WM_fod;
+            %             output.FOD_norm = reshape(WM_fod_normalized,[siz(1:3),size(WM_fod_normalized,2)]);
+            %             clear WM_fod_normalized;
+            
+            obj.data.img = permute(obj.data.img,[2 1]);
+            obj.data.img = reshape(obj.data.img,siz); %            
+        end
+
+        function output = PerformDeconvWithIteratveMP(obj,max_fibers,nof_workers,low_mem_mode)
+            % Actually perform the deconvolution. All parameters must be set
+            % before hand using the dedicated functions. Output is a structure
+            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
+            % meant to be compatible with ExploreDTI-based fiber tractography.
+            
+            if(nargin < 3)
+                myCluster = parcluster('local');
+                nof_workers = myCluster.NumWorkers;
+            end
+            if(nargin < 3)
+                low_mem_mode = 0;
+            end
+            
+            if(~obj.isInitialized())
+                warning('Not all conditions are met to perform the deconvolution. Make sure you setted all needed parameters.');
+                output = [];
+                return
+            end
+            
+            siz = obj.data_size;
+            if(~ismatrix(obj.data.img))
+                obj.data.img = reshape(obj.data.img,siz(1)*siz(2)*siz(3),siz(4)); % st(133)* ~isnan(FA)
+                obj.data.img = permute(obj.data.img,[2 1]);
+            end
+            [st,sm] = size(obj.data.img);
+            
+            NC = obj.n_isotropic;
+            ANC = obj.n_anisotropic;
+            
+            nreconstruction_vertices = size(obj.HRKernel,2)-NC;
+            nreconstruction_vertices_lr = size(obj.LRKernel,2)-NC;
+            
+            %             fprintf('Determining NN: %.3f for LR and %.3f for HR %s',obj.NN_L, obj.NN_H, newline);
+            
+            obj.setInnerShellWeighting(obj.inner_shells_weight);
+            %             weighted_LRKernel = obj.LRKernel;
+            %             weighted_HRKernel = obj.HRKernel;
+            
+            fractions = zeros([sm NC+ANC],'single');
+            if(low_mem_mode == 0)
+                WM_fod = zeros([sm obj.nDirections],'single');
+            else
+                WM_fod = sparse([sm obj.nDirections],'single');
+            end
+            RSS = zeros([sm 1],'single');
+            %             S0 = zeros([sm 1],'single');
+            
+            N = sm;
+            op_e2 = optimset('TolX',1e-2);
+            op = optimset('TolX',1e-6);
+            max_discarded_vols = round(obj.max_outlier_rejection*st);
+            
+            [~,DeconvMethodCode] = SphericalDeconvolution.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
+            if(DeconvMethodCode == -1)
+                warning('Unsupported deconvolution method.');
+                return;
+            end
+            
+            TheTol = 1e-3;
+            tic
+            
+            min_bval = min(obj.data.bvals);
+            
+            fODF0_HR = zeros(nreconstruction_vertices+NC,1,'single');
+            % fODF0_HR = fODF0_HR/sum(fODF0_HR);
+            
+            LHRKernel = obj.weighted_HRKernel;
+            switch(max_fibers)
+                case 1
+                    LHRKernel_e = nan(size(LHRKernel,1),size(LHRKernel,2));%+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);
+                    ColumnsMatching = nan(3,size(LHRKernel,2));%+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);%[1:size(LHRKernel,2);zeros(1,size(LHRKernel,2));zeros(1,size(LHRKernel,2))];
+                    ImplicitParameters = [ones(1,size(LHRKernel,2))];
+                case 2
+                    LHRKernel_e = nan(size(LHRKernel,1),size(LHRKernel,2)+size(LHRKernel,2)*(size(LHRKernel,2)-1)/2);%+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);
+                    ColumnsMatching = nan(3,size(LHRKernel,2)+size(LHRKernel,2)*(size(LHRKernel,2)-1)/2);%+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);%[1:size(LHRKernel,2);zeros(1,size(LHRKernel,2));zeros(1,size(LHRKernel,2))];
+                    ImplicitParameters = [ones(1,size(LHRKernel,2)) 2*ones(1,size(LHRKernel,2)*(size(LHRKernel,2)-1)/2)];
+                case 3
+                    LHRKernel_e = nan(size(LHRKernel,1),size(LHRKernel,2)+size(LHRKernel,2)*(size(LHRKernel,2)-1)/2+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);
+                    ColumnsMatching = nan(3,size(LHRKernel,2)+size(LHRKernel,2)*(size(LHRKernel,2)-1)/2+size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6);%[1:size(LHRKernel,2);zeros(1,size(LHRKernel,2));zeros(1,size(LHRKernel,2))];
+                    ImplicitParameters = [ones(1,size(LHRKernel,2)) 2*ones(1,size(LHRKernel,2)*(size(LHRKernel,2)-1)/2) 3*ones(1,size(LHRKernel,2)*(size(LHRKernel,2)-1)*(size(LHRKernel,2)-2)/6)];
+            end
+            idx = 1;
+
+            for c1=1:size(LHRKernel,2)
+                LHRKernel_e(:,idx) = LHRKernel(:,c1);
+                ColumnsMatching(:,idx) = [c1;0;0];
+                idx = idx+1;
+            end
+            
+            if(max_fibers > 1)
+                for c1=1:size(LHRKernel,2)
+                    for c2=c1+1:size(LHRKernel,2)
+                        LHRKernel_e(:,idx) = LHRKernel(:,c1)*0.5+LHRKernel(:,c2)*0.5;
+                        ColumnsMatching(:,idx) = [c1;c2;0];
+                        idx = idx+1;
+                    end
+                end            
+            end
+
+            if(max_fibers > 2)
+                for c1=1:size(LHRKernel,2)
+                    for c2=c1+1:size(LHRKernel,2)
+                        for c3=c2+1:size(LHRKernel,2)
+                            LHRKernel_e(:,idx) = LHRKernel(:,c1)*0.33+LHRKernel(:,c2)*0.33+LHRKernel(:,c3)*0.33;
+                            ColumnsMatching(:,idx) = [c1;c2;c3];
+                            idx = idx+1;
+                        end
+                    end
+                end
+            end
+
+            max_voxels_per_worker = 3e4;
+            mask_vector = find(obj.data.mask > 0);
+            nruns = ceil(length(mask_vector)/max_voxels_per_worker);
+            for run=1:nruns
+                disp(['Run ' num2str(run) ' of ' num2str(nruns)])
+                indices = (1+(run-1)*max_voxels_per_worker):min(run*max_voxels_per_worker,...
+                    length(mask_vector));
+                Nindices = length(indices);
+                obj_copy = MRTTrack('data',obj.data);
+                props = properties(obj);
+                for k = 1:length(props)
+                    if isprop(obj_copy,props{k})
+                        obj_copy.(props{k}) = obj.(props{k});
+                    end
+                end
+                obj_copy.data.img = obj_copy.data.img(:,mask_vector(indices));
+                obj_copy.data.mask = obj_copy.data.mask(mask_vector(indices));
+                l_fractions = zeros([Nindices size(fractions,2)],'single');
+                l_WM_fod = zeros([Nindices obj_copy.nDirections],'single');
+                l_RSS = zeros([Nindices 1],'single');
+                
+                parfor (x=1:Nindices,nof_workers)
+                                        % for x=1:Nindices
+
+                    Stot = obj_copy.data.img(:,x);
+                    fit_data = true(size(Stot));
+                    
+                    % This normalization assumes there is some b=0s/mm2 data. It is not
+                    % essential to do it as long as fractions is normalized at the end
+                    NormFactor = mean(Stot(obj_copy.data.bvals<=min_bval));
+                    %                         S0(x) = NormFactor;
+                    Stot = Stot/NormFactor;
+                    if(NormFactor == 0 || any(~isfinite(Stot)))
+                        continue
+                    end
+                    
+                    Stot_w = Stot.*obj_copy.shell_weight; % Weight the lower shells
+                    
+                    Signal2Fit = Stot_w;
+                    SelectedDictionary = [];
+                    SelectedDictionaryColumns = [];
+                    res_thr = 0.9; % 10% improvement
+                    NPeaks = 0;
+                    MaxPeaks = 5;
+                    residuals = inf(MaxPeaks,1);
+                    for peak=1:MaxPeaks   
+                        [order1,min_cost1] = MRT_Library.FindBestFittingAtomBIC(LHRKernel_e,Signal2Fit,ImplicitParameters);
+                        % [order2,min_cost2] = MRT_Library.FindBestFittingAtoms(LHRKernel,Signal2Fit);
+                        % if(min_cost1 < min_cost2(1))
+                        %     order = order1;
+                        % else
+                        %     order = order2;
+                        % end
+                        order = order1;
+                        AdditionalColumns = order(1);
+                        % if(AdditionalColumns > size(LHRKernel,2))
+                        AdditionalIndices = ColumnsMatching(:,AdditionalColumns);
+                        AdditionalIndices = AdditionalIndices(AdditionalIndices ~= 0);
+                        % end
+                        SelectedDictionary = cat(2,SelectedDictionary,LHRKernel_e(:,AdditionalIndices(:)));
+                        SelectedDictionaryColumns = cat(1,SelectedDictionaryColumns,AdditionalIndices(:));
+                        SelectedFit = lsqnonneg(double(SelectedDictionary),double(Stot_w));
+                        Signal2Fit = Stot_w-SelectedDictionary*SelectedFit;
+        
+                        residuals(peak) = mean((Signal2Fit).^2);%log(mean((Signal2Fit).^2))+length(SelectedDictionaryColumns)*log(st);%mean((Signal2Fit).^2);%+mean(I>0);
+                        % Signal2Fit = max(Signal2Fit,0);
+                        if(peak > 1 && residuals(peak) >= residuals(peak-1)*0.9)
+                            residuals(peak) = nan;
+                            break;
+                        end     
+                        NPeaks = NPeaks + length(AdditionalIndices);
+                    end
+        
+                    SelectedDictionaryColumns = unique(SelectedDictionaryColumns(1:NPeaks));
+                    SelectedDictionary = LHRKernel(:,SelectedDictionaryColumns);
+                    I = lsqnonneg(double(SelectedDictionary),double(Stot_w));
+                    fODFC = fODF0_HR;
+                    fODFC(SelectedDictionaryColumns) = I;
+                    if(ANC > 1)
+                        F = reshape(fODFC(1:end-NC),ANC,obj_copy.nDirections);
+                        FR = sum(F,2);
+                        F = sum(F,1);
+                        l_fractions(x,:) = [FR; fODFC(end-NC+1:end)];
+                    else
+                        F = fODFC(1:end-NC);
+                        l_fractions(x,:) = [sum(F); fODFC(end-NC+1:end)];
+                    end
+
+                    l_WM_fod(x,:) = single(F);
+                end
+                WM_fod(mask_vector(indices),:) = l_WM_fod;
+                fractions(mask_vector(indices),:) = l_fractions;
+                RSS(mask_vector(indices)) = l_RSS;
+            end
+
+            % Reshape data
+            toc
+            
+            fsum = sum(fractions,2);
+            for ij=1:size(fractions,2)
+                fractions(:,ij) = fractions(:,ij) ./ (fsum+eps);
+            end
+            
+            output.fractions = reshape(fractions,[siz(1:3),size(fractions,2)]);
+            
+            %             WM_fod_max = max(WM_fod,[],2);
+            %             WM_fod_normalized = WM_fod;
+            %             WM_fod_val = mean(WM_fod_max(fractions(:,1) > 0.7*max(WM_fod_max(:)))); % 20/12/2017
+            %             for ij=1:size(WM_fod_normalized,2)
+            %                 WM_fod_normalized(:,ij) = WM_fod_normalized(:,ij) / WM_fod_val;% .* fractions(:,1); % 20/12/2017
+            %             end
+            
+            output.RSS = reshape(RSS,siz(1:3));
+            clear RSS;
+            output.FOD = reshape(WM_fod,[siz(1:3),size(WM_fod,2)]);
+            clear WM_fod;
+            %             output.FOD_norm = reshape(WM_fod_normalized,[siz(1:3),size(WM_fod_normalized,2)]);
+            %             clear WM_fod_normalized;
+            
+            obj.data.img = permute(obj.data.img,[2 1]);
+            obj.data.img = reshape(obj.data.img,siz); %            
+        end   
+
         function output = OneVoxelDeconv(obj, Stot,LRKernel, HRKernel,min_bval)
             % Actually perform the deconvolution. All parameters must be set
             % before hand using the dedicated functions. Output is a structure
@@ -615,7 +1364,7 @@ classdef MRTTrack < handle
                     elseif(DeconvMethodCode == 6)
                         fODFC = sph_deconv_tv_motor_all(DS, obj.weighted_LRKernel(fit_data,1:end-NC), zeros(size(obj.weighted_LRKernel,2)-NC,1), obj.drl_iters, 1, 'SMF-SENSE-based');
                     elseif(DeconvMethodCode == 7)
-                        fODFC = lasso(obj.weighted_LRKernel(fit_data,1:end-NC),DS,'Alpha',1,'Lambda',obj.L2LSQ_reg);
+                        fODFC = lasso(obj.weighted_LRKernel(fit_data,1:end-NC),DS,'Alpha',obj.LASSO_alpha,'Lambda',obj.L2LSQ_reg);
                     end
                     % This line is quite tricky. It comes out of some trial and error
                     % but actually has the intent of eliminating 1) small contributions
@@ -630,7 +1379,7 @@ classdef MRTTrack < handle
                         %                               fODFC = fODFC / sum(fODFC);
                     end
                     
-                    p = lsqnonneg(Y(fit_data,:),Stot(fit_data)./obj.shell_weight(fit_data)); % Compute the signal fractions
+                    p = lsqnonneg(double(Y(fit_data,:)),double(Stot(fit_data)./obj.shell_weight(fit_data))); % Compute the signal fractions
                     piso = p(end-NC+1:end);
                     
                     % if nothing changed compared to previous iter, exit. (Tol may need to be
@@ -663,7 +1412,7 @@ classdef MRTTrack < handle
                 elseif(DeconvMethodCode == 5)
                     fODF = ADT_deconv_RLdamp_1D_noEP_white(DS, obj.weighted_HRKernel(fit_data,1:end-NC), obj.drl_iters);
                 elseif(DeconvMethodCode == 7)
-                    fODF = lasso(obj.weighted_HRKernel(fit_data,1:end-NC),DS,'Alpha',1,'Lambda',obj.L2LSQ_reg);
+                    fODF = lasso(obj.weighted_HRKernel(fit_data,1:end-NC),DS,'Alpha',obj.LASSO_alpha,'Lambda',obj.L2LSQ_reg);
                 end
                 fODFC = fODF;
                 fODFC(fODFC < median(fODFC)) = 0;
@@ -689,9 +1438,9 @@ classdef MRTTrack < handle
                     end
                     Y = [Y obj.weighted_HRKernel(:,end-NC+1:end)]; % 3 columns (WM-SIGNAL GM-SIGNAL CSF-SIGNAL)
                 end
-                p = lsqnonneg(Y(fit_data,:),Stot(fit_data)./obj.shell_weight(fit_data),op_e2); % Compute the signal fractions
+                p = lsqnonneg(double(Y(fit_data,:)),double(Stot(fit_data)./obj.shell_weight(fit_data)),op_e2); % Compute the signal fractions
                 output.RSS = sum((Stot-Y*p).^2);
-                
+                output.fit = Y*p;
                 output.fractions = p/sum(p);
                 output.WM_fod = single(fODF);
             else
@@ -843,7 +1592,7 @@ classdef MRTTrack < handle
         end
         
         function output = OneVoxelDeconvTest3(obj, Stot,LRKernel, HRKernel,min_bval)
-            % Actually perform the deconvolution. All parameters must be set
+            % Performs deconvolution for one single voxel. All parameters must be set
             % before hand using the dedicated functions. Output is a structure
             % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
             % meant to be compatible with ExploreDTI-based fiber tractography.
@@ -951,72 +1700,65 @@ classdef MRTTrack < handle
             % the desired outputs.
             lmax = SpherDec.Lmax_FOD;
             super_scheme = gen_scheme(SpherDec.nDirections,lmax); % the reconstruction scheme. Change 300 to any number
-            %             super_scheme.vert = super_scheme.vert(:,[2 1 3]);
-            %             super_scheme.vert(:,3) = -super_scheme.vert(:,3);
             
-            sh = SH(lmax,super_scheme.vert);
+            sh = SH_v2(lmax,super_scheme.vert,SpherDec.sh_basis);
             max_bv = max(round(SpherDec.data.bvals));
             shell = abs(SpherDec.data.bvals - max_bv) <= 0.01*max_bv;
-            
+            FOD_power = sum(output.FOD,4);
+            outliers = FOD_power > 2;%prctile(FOD_power(:),95);
+            [sx,sy,sz,st] = size(output.FOD);
+            output.FOD = reshape(output.FOD,sx*sy*sz,st);
+            output.FOD(outliers(:)==1,:) = 0;
+            output.FOD = reshape(output.FOD,sx,sy,sz,st);
+
             if(SpherDec.n_anisotropic == 1)
                 % Single FOD case
                 test_coef = sh.coef(output.FOD(1,1,1,:));
                 fod = zeros([size(output.FOD(:,:,:,1)) length(test_coef)],'single');
                 S = sum(SpherDec.HRKernel(shell,1))*SpherDec.nDirections/300;
                 output.FOD = output.FOD * S;
-                %                 for ij=1:size(F,4)
-                %                     F(:,:,:,ij) = F(:,:,:,ij).*output.fractions(:,:,:,1);
-                % %                     fod(:,:,:,ij) = fod(:,:,:,ij);
-                %                 end
+
                 for sl=1:10:size(output.FOD,3)
                     indices = sl:min(sl+9,size(output.FOD,3));
                     fod(:,:,indices,:) = sh.coef(output.FOD(:,:,indices,:));
                 end
-                %             FOD_max = max(output.FOD,[],4);
-                %             FOD_scaled = output.FOD;
-                %             FOD_val = mean(FOD_max(output.fractions(:,:,:,1) > 0.7*max(FOD_max(:)))); % 20/12/2017
-                %             for ij=1:size(FOD_scaled,4)
-                %                 FOD_scaled(:,:,:,ij) = FOD_scaled(:,:,:,ij) / FOD_val;% .* fractions(:,:,:,1); % 20/12/2017
-                %             end
-                
-                
+
+                data_struct.img = fod;
+                data_struct.VD = SpherDec.data.VD;
+
                 if(isfield(SpherDec.data,'hdr'))
-                    DW_SaveVolumeLikeNii(fod,SpherDec.data,[file_prefix '_CSD_FOD'],0);
-                    DW_SaveVolumeLikeNii(output.fractions,SpherDec.data,[file_prefix '_fractions'],0);
+                    orig_hdr = true;
+                    data_struct.hdr = SpherDec.data.hdr;
                 else
-                    data_struct.img = fod;
-                    data_struct.VD = SpherDec.data.VD;
-                    MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD.nii']);
-                    data_struct.img = output.fractions;
-                    MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii']);
+                    orig_hdr = false;
                 end
+                MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD.nii'],orig_hdr,SpherDec.preserve_header);
+                data_struct.img = output.fractions;
+                MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii'],orig_hdr,SpherDec.preserve_header);
+                data_struct.img = output.RSS;
+                MRTQuant.WriteNifti(data_struct,[file_prefix '_RSS.nii'],orig_hdr,SpherDec.preserve_header);
             else
                 % multi-FOD case
+                if(isfield(SpherDec.data,'hdr'))
+                    orig_hdr = true;
+                else
+                    orig_hdr = false;
+                end
+
                 for fod_id=1:SpherDec.n_anisotropic
                     idx = 1+(fod_id-1)*SpherDec.nDirections:fod_id*SpherDec.nDirections;
                     fod = sh.coef(output.FOD(:,:,:,idx));
                     S = sum(SpherDec.HRKernel(shell,idx(1)))*SpherDec.nDirections/300;
                     fod = fod*S;
-                    %                     for ij=1:size(fod,4)
-                    %                         fod(:,:,:,ij) = fod(:,:,:,ij).*output.fractions(:,:,:,fod_id);
-                    %                     end
                     
-                    if(isfield(SpherDec.data,'hdr'))
-                        DW_SaveVolumeLikeNii(fod,SpherDec.data,[file_prefix '_CSD_FOD_' num2str(fod_id)],0);
-                    else
-                        data_struct.img = fod;
-                        data_struct.VD = SpherDec.data.VD;
-                        MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD_' num2str(fod_id) '.nii']);
-                    end
+                    data_struct.img = fod;
+                    data_struct.VD = SpherDec.data.VD;
+                    MRTQuant.WriteNifti(data_struct,[file_prefix '_CSD_FOD_' num2str(fod_id) '.nii'],orig_hdr);
                 end
-                if(isfield(SpherDec.data,'hdr'))
-                    DW_SaveVolumeLikeNii(output.fractions,SpherDec.data,[file_prefix '_fractions'],0);
-                else
-                    data_struct.img = output.fractions;
-                    MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii']);
-                end
+                data_struct.img = output.fractions;
+                MRTQuant.WriteNifti(data_struct,[file_prefix '_fractions.nii'],orig_hdr);
                 
-                json.CallFunction = 'SphericalDeconvolution.PerformDeconv';
+                json.CallFunction = 'MRTTrack.PerformDeconv';
                 json.Description = 'GRL/mFOD spherical deconvolution';
                 json.parameters.n_anisotropic = SpherDec.n_anisotropic;
                 json.parameters.n_isotropic = SpherDec.n_isotropic;
@@ -1038,7 +1780,7 @@ classdef MRTTrack < handle
     methods(Static)
         function methods = SupportedMethods()
             % List the supported deconvolution methods
-            methods = {'LSQ','L2LSQ','RL','dRL','dRL_W','RUMBA','LASSO','CONSTR'};
+            methods = {'LSQ','L2LSQ','RL','dRL','dRL_W','RUMBA','LASSO','CONSTR','ADSNNLS'};
         end
         
         % Check whether a method is actually supported
@@ -1443,8 +2185,6 @@ classdef MRTTrack < handle
             % tract_file: the tractography file in ExploreDTI-like .MAT format
             % out_file: the desired output (.MAT)
             % mask_file: 'The tissue class fractions (.nii)'
-            % mask_mode: one between 'wm' (WM-GM interface) 'gm' (GM-CSF
-            % interface) 'gm_only' (only the GM part of a tract)
             
             if( isempty(varargin))
                 help('SphericalDeconvolution.TerminateTractsWithFraction');
@@ -1467,10 +2207,6 @@ classdef MRTTrack < handle
             fraction_file = GiveValueForName(coptions,'mask_file');
             if(isempty(fraction_file))
                 error('Need to specify the mask .nii file');
-            end
-            mask_mode = GiveValueForName(coptions,'mask_mode');
-            if(isempty(mask_mode))
-                error('Need to specify the mask_mode');
             end
             
             load(tract_file);
@@ -1517,15 +2253,13 @@ classdef MRTTrack < handle
                         if(sum(points2keep_l > 0) < 2)
                             continue
                         end
-                        if(~strcmp(mask_mode,'gm_only'))
-                            TP = tract(points2keep_l,:);
-                            TL = 0;
-                            for tpid=2:size(TP,1)
-                                TL = TL + norm(TP(tpid,:)-TP(tpid-1,:));
-                            end
-                            if(TL < Parameters.Length_range(1))
-                                continue
-                            end
+                        TP = tract(points2keep_l,:);
+                        TL = 0;
+                        for tpid=2:size(TP,1)
+                            TL = TL + norm(TP(tpid,:)-TP(tpid-1,:));
+                        end
+                        if(TL < Parameters.Length_range(1))
+                            continue
                         end
                         
                         new_tracts{end+1} = TP;
@@ -1596,10 +2330,133 @@ classdef MRTTrack < handle
             
             save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
                 'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
-        end        
-        
-        function [init_lambdas,init_K, init_offset] = Eigenval_IsoK_WM_FromData(data,mask,fit_dki,fit_offset)
+        end    
+
+        function SplitTractsWithMask(varargin)
+            % This function splits the streamlines contained in a .MAT fiber tractography given mask. 
+            % Cutting means that a streamline is split in 2 different ones once the mask
+            % is hit. Tracts not hitting the mask are discarded
+            % Input arguments are:
+            % mat_file: the reference ExploreDTI-like .MAT file
+            % tract_file: the tractography file in ExploreDTI-like .MAT format
+            % out_file: the desired output (.MAT)
+            % mask_file: 'A mask with 0-1 values (.nii*)'
+            
+            if(isempty(varargin))
+                help('MRTTrack.SplitTractsWithMask');
+                return;
+            end
+            
+            coptions = varargin;
+            mat_file = GiveValueForName(coptions,'mat_file');
+            if(isempty(mat_file))
+                error('Need to specify the reference .MAT file');
+            end
+            tract_file = GiveValueForName(coptions,'tract_file');
+            if(isempty(tract_file))
+                error('Need to specify the tracts .MAT file');
+            end
+            out_file = GiveValueForName(coptions,'out_file');
+            if(isempty(out_file))
+                error('Need to specify the output .MAT file');
+            end
+            fraction_file = GiveValueForName(coptions,'mask_file');
+            if(isempty(fraction_file))
+                error('Need to specify the mask .nii file');
+            end
+            
+            load(tract_file);
+            load(mat_file,'FA','VDims');
+            
+            [sx,sy,sz] = size(FA);
+            
+            intersect_mask = MRTQuant.LoadNifti(fraction_file);
+            intersect_mask = intersect_mask.img > 0.9 & intersect_mask.img < 1.1; % confidence interval in case of interpolated masks
+            
+            new_tracts = {};
+            new_tracts_L = {};
+            new_tracts_FA = {};
+            new_tracts_MD = {};
+            new_tracts_FE = {};
+            new_tracts_GEO = {};
+            new_tracts_Lambdas = {};
+            new_tracts_Angle = {};
+            new_tracts_FOD = {};
+            
+            extra_tracts = 0;
+            
+            for tid=1:length(Tracts)
+                tract = Tracts{tid};
+                
+                points2keep = false(size(tract,1),1);
+                for l=1:size(tract,1)
+                    point = round(tract(l,:)./VDims);
+                    % Introducing a 1 voxel tolerance
+                    px = point(1);%max(1,point(1)-1):min(point(1)+1,size(intersect_mask,1));
+                    py = point(2);%max(1,point(2)-1):min(point(2)+1,size(intersect_mask,2));
+                    pz = point(3);%max(1,point(3)-1):min(point(3)+1,size(intersect_mask,3));
+                    neighbourhood = intersect_mask(px,py,pz);
+                    if(any(neighbourhood(:) > 0))
+                        points2keep_l = 1:l;
+                        points2keep_r = l+1:size(tract,1);
+
+                        TP = tract(points2keep_l,:);
+                        TR = tract(points2keep_r,:);
+                        
+                        new_tracts{end+1} = TP;
+                        new_tracts_L{end+1} = size(new_tracts{end},1);
+                        new_tracts_FA{end+1} = TractFA{tid}(points2keep_l);
+                        new_tracts_MD{end+1} = TractMD{tid}(points2keep_l);
+                        new_tracts_GEO{end+1} = TractGEO{tid}(points2keep_l,:);
+                        new_tracts_FE{end+1} = TractFE{tid}(points2keep_l,:);
+                        new_tracts_Lambdas{end+1} = TractLambdas{tid}(points2keep_l,:);
+                        new_tracts_FOD{end+1} = TractsFOD{tid}(points2keep_l);
+                        new_tracts_Angle{end+1} = TractAng{tid}(points2keep_l);
+                        extra_tracts = extra_tracts+1;
+
+                        new_tracts{end+1} = TR;
+                        new_tracts_L{end+1} = size(new_tracts{end},1);
+                        new_tracts_FA{end+1} = TractFA{tid}(points2keep_r);
+                        new_tracts_MD{end+1} = TractMD{tid}(points2keep_r);
+                        new_tracts_GEO{end+1} = TractGEO{tid}(points2keep_r,:);
+                        new_tracts_FE{end+1} = TractFE{tid}(points2keep_r,:);
+                        new_tracts_Lambdas{end+1} = TractLambdas{tid}(points2keep_r,:);
+                        new_tracts_FOD{end+1} = TractsFOD{tid}(points2keep_r);
+                        new_tracts_Angle{end+1} = TractAng{tid}(points2keep_r);
+                        extra_tracts = extra_tracts+1;      
+                        
+                        continue
+                    end
+                end
+                
+            end
+            
+            Tracts = new_tracts;
+            TractL = new_tracts_L;
+            TractFA = new_tracts_FA;
+            TractMD = new_tracts_MD;
+            TractFE = new_tracts_FE;
+            TractGEO = new_tracts_GEO;
+            TractLambdas = new_tracts_Lambdas;
+            TractAng = new_tracts_Angle;
+            TractsFOD = new_tracts_FOD;
+            FList = (1:length(Tracts))';
+            
+            % clear new_tracts new_tracts_L new_tracts_FA new_tracts_MD new_tracts_FE new_tracts_GEO
+            % clear new_tracts_Lambdas new_tracts_Angle new_tracts_FOD points2keep tracts
+            
+            %             disp(['Gated ' num2str(sum(good_tracts == true)) ' out of ' num2str(length(good_tracts)) ' ' ...
+            %                 sprintf('%.2f',100*single(sum(good_tracts == true))/single(length(good_tracts))) '%']);
+            
+            save(out_file,'Tracts','TractsFOD','TractL','TractFA','TractFE','TractFE',...
+                'TractAng','TractGEO','TractLambdas','TractMD','FList','TractMask','VDims','-v7.3');
+        end    
+
+        function [init_lambdas,init_K, init_offset] = Eigenval_IsoK_WM_FromData(data,mask,fit_dki,fit_offset,min_FA)
             % Estimate the tensor eigenvalues and isotropic kurtosis from the data, in a mask where FA >= 0.7
+            if(nargin < 5)
+                min_FA = 0.7;
+            end
             data.img = single(data.img);
             [sx,sy,sz,st] = size(data.img);
             signal_stack = reshape(data.img,sx*sy*sz,st);
@@ -1652,7 +2509,7 @@ classdef MRTTrack < handle
             K = real(K);
             m_FA = m_FA / sqrt(3);
             
-            U = m_FA(:) > 0.7 & mask(:) > 0;
+            U = m_FA(:) > min_FA & mask(:) > 0;
             
             if(fit_offset == 0)
                 m_lambdas = reshape(m_lambdas,sx*sy*sz,3);
@@ -1678,26 +2535,32 @@ classdef MRTTrack < handle
                 params.bvals = data.bvals;
                 %                 params.bvecs = data.bvecs;
                 params.Gt = Gt(:,1:6);
-                x0 = [exp(mean(pt(high_fa_voxels,end))) zeros(1,6) 0 0];
-                lb = [x0(1)/2 -3e-3*ones(1,6) 0 0];
-                ub = [x0(1)*10 3e3*ones(1,6) 3*3e3 x0(1)*10];
+                % x0 = [exp(mean(pt(high_fa_voxels,end))) zeros(1,6) 0 0];
+                % lb = [x0(1)/2 -3e-3*ones(1,6) 0 0];
+                % ub = [x0(1)*10 3e3*ones(1,6) 3*3e3 x0(1)*10];
+                x0 = [1 zeros(1,6) 0 0];
+                lb = [0.5 -3e-3*ones(1,6) 0 0];
+                ub = [1.5 3e3*ones(1,6) 3*3e3 x0(1)*10];
                 signal_stack = signal_stack(high_fa_voxels,:);
                 for x=1:size(est,1)
                     params.S = signal_stack(x,:)';
+                    params.S = params.S / max(params.S);
                     est(x,:) = lsqnonlin(@dki_offset,x0,lb,ub,optimset('display','off'),params);
+                    [~,pred] = dki_offset(est(x,:),params);
                 end
                 DT = EDTI_Library.E_DTI_DWI_mat2cell(reshape(est(:,2:7),[1 1 size(est,1) 6]));
                 [~,m_FA,~,~,m_lambdas] = EDTI_Library.E_DTI_eigensystem_analytic(DT);
                 init_lambdas = mean(squeeze(m_lambdas));
-                MD = mean(squeeze(m_lambdas),2);
-                init_K = mean(est(:,8)./MD.^2);
+                % MD = mean(squeeze(m_lambdas),2);
+                init_K = mean(est(:,8));%./MD.^2);
                 init_offset = mean(est(:,9));
                 % init_lambdas to be added
             end
             
-            function out = dki_offset(x0,params)
+            function [out,Sg] = dki_offset(x0,params)
                 s0 = x0(1);
                 D = x0(2:7)';%[x0(2) x0(3) x0(4)
+                Dm = mean(D([1 4 6]));
                 %x0(3) x0(5) x0(6)
                 %x0(4) x0(6) x0(7)];
                 %                     [eigvec,eigval] = eig(D);
@@ -1706,11 +2569,62 @@ classdef MRTTrack < handle
                 offset = x0(9);
                 %                     Sg = s0*exp(-params.bvals.*diag(params.bvecs*...
                 %                         D*params.bvecs')+1/6*params.bvals.^2*MD^2*MK)+offset;
-                Sg = s0*(exp(params.Gt*D+1/6*params.bvals.^2*MK)+offset);
+                % Sg = s0*(exp(params.Gt*D+1/6*params.bvals.^2*MK)+offset);
+                Sg = s0*(exp(params.Gt*D+1/6*params.bvals.^2*Dm^2*MK)+offset);
                 
                 out = double(params.S - Sg);
             end
         end
+
+        function [sm_f,sm_dax_stick,sm_zep_eigenv] = Estimate_SM_Parameters_FromData(data,mask)
+            % Estimate the average WM Standard Model parameters from the
+            % data, in a mask
+            data.img = single(data.img);
+            [sx,sy,sz,st] = size(data.img);
+            signal_stack = reshape(data.img,sx*sy*sz,st);
+
+            Np = 7;
+
+            high_fa_voxels = find(mask>0);
+            high_fa_voxels = high_fa_voxels(randperm(length(high_fa_voxels)));
+            high_fa_voxels = high_fa_voxels(1:min(5000,length(high_fa_voxels)));
+            
+            est = zeros(length(high_fa_voxels),Np);
+            params.bvals = data.bvals;
+            params.bvecs = data.bvecs;
+
+            x0 = [1 45 45 0.5 1.7e-3 0.5e-3 0.1e-3];
+            lb = [0.5 zeros(1,6)];
+            ub = [1.5 180 180 1 3e-3 3e-3 3e-3];
+            signal_stack = signal_stack(high_fa_voxels,:);
+            for x=1:size(est,1)
+                params.S = signal_stack(x,:)';
+                params.S = params.S / max(params.S);
+                est(x,:) = lsqnonlin(@sm_fit,x0,lb,ub,optimset('display','off'),params);
+                [~,pred] = sm_fit(est(x,:),params);
+            end
+            
+            sm_f = mean(est(:,4));
+            sm_dax_stick = mean(est(:,5));
+            sm_zep_eigenv = mean(est(:,6:7));
+
+            function [out,Sg] = sm_fit(x0,params)
+                s0 = x0(1);
+                angles = [x0(2) x0(3)];
+                f = x0(4);
+                ax_stick = x0(5);
+                zep_lambdas = [x0(6) x0(7) x0(7)];
+                K = 0;
+                offset = 0;
+
+                Sg = s0*(f*create_signal_multi_tensor_dki(angles, 1, [ax_stick 0 0], ...
+                params.bvals, params.bvecs, 1, 0, 0, K,offset) + ...
+                (1-f)*create_signal_multi_tensor_dki(angles, 1, zep_lambdas, ...
+                params.bvals, params.bvecs, 1, 0, 0, K,offset));
+                
+                out = double(params.S - Sg);
+            end
+        end        
         
         function sh_matrix = SHFitMatrix(varargin)
             % constructs the Spherical Harmonics fit matrices used in
@@ -2544,6 +3458,16 @@ classdef MRTTrack < handle
             % filt_type 2: keep if start in params.mask1 and end in params.mask2
             % filt_type 3: discard if passing in params.mask1
             % filt_type 4: keep if starts and/or ends in params.mask1
+            % filt_type 5: keep if connecting params.mask1 and params.mask2
+            %              (in any order), and trim the streamline to the
+            %              segment between the two ROIs: from the last point
+            %              in one ROI to the first point reaching the other.
+            %              Pieces continuing beyond the ROIs are removed. If
+            %              the streamline connects the ROIs more than once,
+            %              the longest connecting segment is kept.
+            %              With params.keep_in_roi = true, the portion
+            %              inside each ROI is also kept, trimmed at the point
+            %              where the streamline exits that ROI again.
             coptions = varargin;
             base_file = GiveValueForName(coptions,'mat_file');
             if(isempty(base_file))
@@ -2558,13 +3482,17 @@ classdef MRTTrack < handle
                 error('Need to specify the output file');
             end
             params = GiveValueForName(coptions,'params');
-            if(isempty(out_file))
+            if(isempty(params))
                 error('Need to specify input parameters');
             end
             filt_type = GiveValueForName(coptions,'filt_type');
             if(isempty(filt_type))
                 error('Need to specify input parameters');
             end
+            if(filt_type == 5 && ~isfield(params,'mask2'))
+                error('filt_type 5 requires both params.mask1 and params.mask2');
+            end
+            keep_in_roi = isfield(params,'keep_in_roi') && params.keep_in_roi;
             
             load(tract_file);
             load(base_file,'FA','VDims');
@@ -2585,6 +3513,83 @@ classdef MRTTrack < handle
                 
                 for tid=1:length(Tracts)
                     tract = Tracts{tid};
+
+                    if(filt_type == 5)
+                        % Connect mask1 <-> mask2 and trim at the ROIs
+                        npts = size(tract,1);
+                        vox = round(tract./VDims);
+                        vox = max(vox,1);
+                        vox(:,1) = min(vox(:,1),sx);
+                        vox(:,2) = min(vox(:,2),sy);
+                        vox(:,3) = min(vox(:,3),sz);
+                        lin_idx = sub2ind([sx sy sz],vox(:,1),vox(:,2),vox(:,3));
+                        in_1 = params.mask1(lin_idx) > 0;
+                        in_2 = params.mask2(lin_idx) > 0;
+
+                        % A connecting segment goes from the last point
+                        % in one ROI to the first point reaching the
+                        % other, with no point of either ROI in between.
+                        last_1 = 0;
+                        last_2 = 0;
+                        best_seg = [0 0];
+                        best_from_1 = true; % segment goes mask1 -> mask2
+                        for l=1:npts
+                            if(in_2(l) && last_1 > last_2)
+                                if(l-last_1 > best_seg(2)-best_seg(1))
+                                    best_seg = [last_1 l];
+                                    best_from_1 = true;
+                                end
+                            end
+                            if(in_1(l) && last_2 > last_1)
+                                if(l-last_2 > best_seg(2)-best_seg(1))
+                                    best_seg = [last_2 l];
+                                    best_from_1 = false;
+                                end
+                            end
+                            if(in_1(l))
+                                last_1 = l;
+                            end
+                            if(in_2(l))
+                                last_2 = l;
+                            end
+                        end
+
+                        if(best_seg(1) > 0 && keep_in_roi)
+                            % Extend into each ROI as long as the
+                            % streamline stays inside it, then cut
+                            if(best_from_1)
+                                in_start = in_1; in_end = in_2;
+                            else
+                                in_start = in_2; in_end = in_1;
+                            end
+                            while(best_seg(1) > 1 && in_start(best_seg(1)-1))
+                                best_seg(1) = best_seg(1)-1;
+                            end
+                            while(best_seg(2) < npts && in_end(best_seg(2)+1))
+                                best_seg(2) = best_seg(2)+1;
+                            end
+                        end
+
+                        if(best_seg(1) < 1 || best_seg(2)-best_seg(1)+1 < max(2,min_length))
+                            good_tracts(tid) = false;
+                            continue
+                        end
+
+                        keep = best_seg(1):best_seg(2);
+                        Tracts{tid} = tract(keep,:);
+                        TractL{tid} = length(keep);
+                        TractFA{tid} = TrimPerPointProperty(TractFA{tid},keep,npts);
+                        TractMD{tid} = TrimPerPointProperty(TractMD{tid},keep,npts);
+                        TractFE{tid} = TrimPerPointProperty(TractFE{tid},keep,npts);
+                        TractAng{tid} = TrimPerPointProperty(TractAng{tid},keep,npts);
+                        TractGEO{tid} = TrimPerPointProperty(TractGEO{tid},keep,npts);
+                        TractLambdas{tid} = TrimPerPointProperty(TractLambdas{tid},keep,npts);
+                        if(exist('TractsFOD','var') > 0 && length(TractsFOD) >= tid)
+                            TractsFOD{tid} = TrimPerPointProperty(TractsFOD{tid},keep,npts);
+                        end
+                        continue
+                    end
+
                     passed_1 = 0;
                     passed_2 = 0;
                     start_1 = 0;
@@ -3109,6 +4114,9 @@ classdef MRTTrack < handle
             %  FAThresh: The FA thredshold to stop tracking, as 0.2000 	(default)
             %  AngleThresh: The angle threshold to stop tracking, as 30 (default)
             %  FiberLengthRange: The mininum - maximum allowed fiber length in mm: [30 500]
+            %  StoreTractometry: 0 (default) or 1. If enabled, stores per
+            %       point metrics that can be used for along tract analyses etc
+            %       (this costs computaitonal time and storage space)
             if(isempty(varargin))
                 my_help('MRTTrack.PerformDTIBased_FiberTracking');
                 return;
@@ -3165,10 +4173,27 @@ classdef MRTTrack < handle
             else
                 parameters.FiberLengthRange = option;
             end
-            
+
+            option = GiveValueForName(coptions,'StoreTractometry');
+            if(isempty(option))
+                store_tractometry = false;
+            else
+                store_tractometry = option;
+            end
+
             json.parameters = parameters;
             
-            EDTI_Library.WholeBrainTrackingDTI_fast(file_in, filename_out, parameters);
+            if(contains(filename_out,'.mat'))
+                output_format = 0;
+            elseif(contains(filename_out,'.trk'))
+                output_format = 1;
+            elseif(contains(filename_out,'.tck'))
+                output_format = 2;
+            else
+                error('Unknown file format');
+            end
+            MRT_Library.DTIBasedFiberTractography_FACT(file_in, filename_out, parameters, store_tractometry, output_format);
+
             NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
         end
         
@@ -3245,16 +4270,34 @@ classdef MRTTrack < handle
             dti_rf = GiveValueForName(coptions,'rf_dti');
             json.dti_rf = dti_rf;
             
+            test_mode = GiveValueForName(coptions,'test_mode');
+            if(isempty(test_mode))
+                test_mode = false;
+            end
+
             mscsd = GiveValueForName(coptions,'mscsd');
             if(isempty(mscsd) || mscsd == 0)
-                if(isempty(dti_rf))
-                    CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD_RC(file_in,Lmax,rc_mask_file,filename_out,save_sh);
+                if(test_mode)
+                    test_basis = 0; % edti
+                    warning('CSD with new basis: this is still experimental!!!');
+                    if(isempty(dti_rf))
+                        CSD_FOD = MRT_Library.Calculate_CSD_FOD_RecursiveCalibration(file_in,Lmax,rc_mask_file,filename_out,save_sh,test_basis,1);
+                    else
+                        pieces = strsplit(dti_rf);
+                        sim_fa = str2double(pieces{1});
+                        sim_adc = str2double(pieces{2})*1e-3;
+                        CSD_FOD = MRT_Library.Calculate_CSD_FOD_TensorBased(file_in, 1, Lmax,sim_adc, sim_fa,filename_out,save_sh,test_basis,1);
+                    end
                 else
-                    pieces = strsplit(dti_rf);
-                    sim_fa = str2double(pieces{1});
-                    sim_adc = str2double(pieces{2})*1e-3;
-                    CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD(file_in, 1, Lmax,sim_adc, sim_fa,filename_out,save_sh);
-                end
+                    if(isempty(dti_rf))
+                        CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD_RC(file_in,Lmax,rc_mask_file,filename_out,save_sh);
+                    else
+                        pieces = strsplit(dti_rf);
+                        sim_fa = str2double(pieces{1});
+                        sim_adc = str2double(pieces{2})*1e-3;
+                        CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD(file_in, 1, Lmax,sim_adc, sim_fa,filename_out,save_sh);
+                    end
+                end                    
             else
                 disp('Running MS-CSD (beta mode)...')
                 CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD_RC_MuSh(file_in,Lmax,rc_mask_file,filename_out,t1_seg);
@@ -3282,6 +4325,8 @@ classdef MRTTrack < handle
             % FiberLengthRange: The mininum - maximum allowed fiber length in mm: [30 500]
             % SeedMask: A mask to perform the seeding. If empty, the whole
             %   volume is used
+            % StoreTractometry: Whether to store per point metrics for
+            %           subsequent analyses (e.g., along tract)
             % RandomPerturbation: whether to perturbate the seeds randomly
             % Default parameters:
             %  SeedPointRes: [2 2 2]
@@ -3290,6 +4335,7 @@ classdef MRTTrack < handle
             %     FiberLengthRange: [30 500]
             %     FODThresh: 0.1
             %     RandomPerturbation: 0
+            %     StoreTractometry: 0
             
             if(isempty(varargin))
                 my_help('MRTTrack.PerformFODBased_FiberTracking');
@@ -3331,6 +4377,13 @@ classdef MRTTrack < handle
                 parameters.StepSize = 1;
             else
                 parameters.StepSize = option;
+            end
+
+            option = GiveValueForName(coptions,'StoreTractometry');
+            if(isempty(option))
+                store_tractometry = false;
+            else
+                store_tractometry = option;
             end
             
             option = GiveValueForName(coptions,'FODThresh');
@@ -3395,9 +4448,15 @@ classdef MRTTrack < handle
             end            
             
             json.TrackingParameters = parameters;
-            
+            if(contains(filename_out,'.mat'))
+                output_format = 0;
+            elseif(contains(filename_out,'.trk'))
+                output_format = 1;
+            elseif(contains(filename_out,'.tck'))
+                output_format = 2;
+            end                
 %             EDTI_Library.WholeBrainFODTractography(file_in,fod_file,parameters,filename_out);
-            MRT_Library.WholeBrainFODTractography_par(file_in,fod_file,parameters,filename_out);
+            MRT_Library.WholeBrainFODTractography_par(file_in,fod_file,parameters,filename_out,store_tractometry,output_format);
             NiftiIO_basic.WriteJSONDescription('output',filename_out(1:end-4),'props',json);
         end
 
@@ -3953,7 +5012,7 @@ classdef MRTTrack < handle
             save(output,'-struct','tracts');
         end
 
-          function PerformGRL(varargin)
+       function PerformGRL(varargin)
 
             coptions = varargin;
             mat_file = GiveValueForName(coptions,'mat_file');
@@ -3971,34 +5030,77 @@ classdef MRTTrack < handle
             if(isempty(K))
                 K = 0;
             end
+            offset = GiveValueForName(coptions,'offset');
+            if(isempty(offset))
+                offset = 0;
+            end
 
             normalize_fod = GiveValueForName(coptions,'normalize_fod');
             if(isempty(normalize_fod))
                 normalize_fod = false;
             end
 
-            data = MRTQuant.EDTI_Data_2_MRIToolkit('mat_file',mat_file);
+            backward_compatibility = GiveValueForName(coptions,'backward_compatibility');
+            if(isempty(backward_compatibility))
+                backward_compatibility = false;
+            end
+
+            data = MRTQuant.EDTI_Data_2_MRIToolkit('mat_file',mat_file,'no_preproc',1);
             
             GRL = MRTTrack('data',data);
             GRL.normalize_fods_wfrac = normalize_fod;
             if(sum(unique(round(data.bvals)) > 500) > 1)
                 fit_dki = 1;
+                disp('Fitting DKI')
             else
                 fit_dki = 0;
             end
+
+            if(max(data.bvals) > 3000 & fit_dki > 0)
+                fit_offset = 1;
+                disp('With offset')
+            else
+                fit_offset = 0;
+            end
+
+            calibration_mask = GiveValueForName(coptions,'calibration_mask');
+            if(isempty(calibration_mask))
+                calibration_mask = data.mask;
+            else
+                disp('Using the provided calibration mask');
+            end
+
+            if(backward_compatibility)
+                fit_offset = 0;
+            end
+
             if(isempty(eigvals))
                 disp('Fitting eigvals / K from the data')
-                [eigvals,K] = MRTTrack.Eigenval_IsoK_WM_FromData(data,data.mask,fit_dki);
+                if(fit_offset)
+                    [eigvals,K,offset] = MRTTrack.Eigenval_IsoK_WM_FromData(data,calibration_mask,fit_dki,fit_offset);
+                    disp(eigvals)
+                    disp(K)
+                    disp(offset)
+                else
+                    [eigvals,K] = MRTTrack.Eigenval_IsoK_WM_FromData(data,calibration_mask,fit_dki);
+                    disp(eigvals)
+                    disp(K)
+                    offset = 0;
+                end
             else
                 disp('Using provided eigvals / K')
             end
             GRL.nDirections = 300;
             GRL.drl_iters = 600;
-            GRL.AddAnisotropicRF_DKI(eigvals,K);
+            GRL.AddAnisotropicRF_DKI(eigvals,K,offset);
             GRL.AddIsotropicRF(0.7e-3);
             GRL.AddIsotropicRF(3e-3);
             GRL.setDeconvMethod('dRL');
-            GRL.setInnerShellWeighting(.2);
+            if(backward_compatibility)
+                GRL.setInnerShellWeighting(.2);
+            else
+                GRL.setInnerShellWeighting(0);
+            end
             GRL.AutomaticDRLDamping();
             GRL.setL2REG(0.1);
             deconv = GRL.PerformDeconv();
@@ -4033,6 +5135,19 @@ for ij=1:2:length(coptions)
         value = coptions{ij+1};
         return
     end
+end
+end
+
+% Helper function to subset a per-point streamline property (vector or
+% matrix, points along rows or columns) to the points in keep
+function prop = TrimPerPointProperty(prop,keep,npts)
+if(isempty(prop))
+    return
+end
+if(size(prop,1) == npts)
+    prop = prop(keep,:);
+elseif(size(prop,2) == npts)
+    prop = prop(:,keep);
 end
 end
 
@@ -4110,7 +5225,7 @@ function [G,WG,GoodIndexes] = DW_BuildDTMat(data,bvalues,fit_S0)
 if(nargin < 2)
     bvalues_range = [min(data.bvals(data.bvals>=1)) max(data.bvals)];
 end
-GoodIndexes = DW_GetFittedIndexes(data,bvalues);
+GoodIndexes = 1:length(data.bvals);%DW_GetFittedIndexes(data,bvalues);
 G = [data.bvecs(GoodIndexes,1).^2 data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,2) data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,3) ...
     data.bvecs(GoodIndexes,2).^2 data.bvecs(GoodIndexes,2).*data.bvecs(GoodIndexes,3) data.bvecs(GoodIndexes,3).^2];
 %     G = [data.bvecs(GoodIndexes,1).^2 2*data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,2) 2*data.bvecs(GoodIndexes,1).*data.bvecs(GoodIndexes,3) ...
@@ -4137,7 +5252,7 @@ end
 % Private function assembling the DTI/DKI kernels
 function [bmat,LRKernel,HRKernel] = mDRLMT_MakeDKIKernel_multicomp(data,nreconstruction_vertices,lambdas,K,offset,isoDs,shell_data)
 
-shells = single(unique(int16(round(data.bvals)/1)*1)); % automatic detection of number of shells.
+shells = single(unique(int16(round(data.bvals)/1e2)*1e2)); % automatic detection of number of shells.
 % This shell splitting works only for b-value spaced more than 100. To be fixed for other datasets.
 ndirections = zeros(length(shells),1);
 for ij=1:length(shells)
@@ -4156,12 +5271,12 @@ else
 end
 
 super_scheme = gen_scheme(nreconstruction_vertices,4); % the reconstruction scheme. Change 300 to any number
-HRKernel = zeros(sum(ndirections),nreconstruction_vertices+length(isoDs));
+HRKernel = zeros(length(data.bvals),nreconstruction_vertices+length(isoDs));
 [phi, theta] = cart2sph(super_scheme.vert(:,1),super_scheme.vert(:,2),super_scheme.vert(:,3)); % polar decomposition
 % lr_scheme = gen_scheme(min(length(data.bvals),90),4);
 lr_scheme = gen_scheme(min(length(data.bvals),45),4);
 [phi_LR, theta_LR] = cart2sph(lr_scheme.vert(:,1),lr_scheme.vert(:,2),lr_scheme.vert(:,3));
-LRKernel = zeros(sum(ndirections),size(lr_scheme.vert,1)+length(isoDs));
+LRKernel = zeros(length(data.bvals),size(lr_scheme.vert,1)+length(isoDs));
 
 if(shell_data > 0)
     
@@ -4407,6 +5522,109 @@ else
         LRKernel(:,lr_index_columns+l) = create_signal_multi_tensor([0 0], 1, [isoDs(l) isoDs(l) isoDs(l)], ...
             bmat{1}(:,4), bmat{1}(:,1:3), 1, 0, 0);
     end
+end
+
+end
+
+% Private function assembling the StandardModel based kernels
+function [bmat,LRKernel,HRKernel] = mDRLMT_MakeSMKernel_multicomp(data,nreconstruction_vertices,ax_stick,zep_lambdas, fraction, shell_data, dotc)
+
+shells = single(unique(int16(round(data.bvals)/1)*1)); % automatic detection of number of shells.
+% This shell splitting works only for b-value spaced more than 100. To be fixed for other datasets.
+ndirections = zeros(length(shells),1);
+for ij=1:length(shells)
+    ndirections(ij) = sum(abs(data.bvals-shells(ij))<1);
+end
+
+if(shell_data > 0)
+    bmat = cell(length(shells),1); % bmat = [bvecs bvals]
+    Kernel = cell(length(shells),1);
+    Kernel_LR = cell(length(shells),1);
+else
+    bmat{1} = [data.bvecs data.bvals];
+    Kernel = cell(1,1);
+    Kernel_LR = cell(1,1);
+end
+
+isoDs = [];
+K = 0.;
+offset = dotc;
+
+super_scheme = MRT_Library.gen_scheme(nreconstruction_vertices,4); % the reconstruction scheme. Change 300 to any number
+HRKernel = zeros(sum(ndirections),nreconstruction_vertices+length(isoDs));
+[phi, theta] = cart2sph(super_scheme.vert(:,1),super_scheme.vert(:,2),super_scheme.vert(:,3)); % polar decomposition
+% lr_scheme = gen_scheme(min(length(data.bvals),90),4);
+lr_scheme = MRT_Library.gen_scheme(min(length(data.bvals),45),4);
+[phi_LR, theta_LR] = cart2sph(lr_scheme.vert(:,1),lr_scheme.vert(:,2),lr_scheme.vert(:,3));
+LRKernel = zeros(sum(ndirections),size(lr_scheme.vert,1)+length(isoDs));
+
+if(shell_data > 0)
+
+    bvals = zeros(sum(ndirections),1);
+
+    index = 1;
+
+    for ij=1:length(shells)
+        bmat{ij} = zeros(ndirections(ij),4);
+        bmat{ij}(:,4) = shells(ij);
+        bmat{ij}(:,1:3) = data.bvecs(index:index+ndirections(ij)-1,:);
+
+        % Here the deconvolution dictionary is actually built
+        Kernel{ij} = zeros(ndirections(ij),length(phi));
+        for i=1:length(phi)
+            anglesFi = [phi(i), theta(i)];%*(180/pi); % in degrees
+            Kernel{ij}(:,i) = fraction*create_signal_multi_tensor_dki(anglesFi, 1, [ax_stick 0 0], ...
+                bmat{ij}(:,4), bmat{ij}(:,1:3), 1, 0, 0, K,offset) + ...
+                (1-fraction)*create_signal_multi_tensor_dki(anglesFi, 1, zep_lambdas, ...
+                bmat{ij}(:,4), bmat{ij}(:,1:3), 1, 0, 0, K,offset);
+        end
+
+        Kernel_LR{ij} = zeros(ndirections(ij),length(phi_LR));
+        for i=1:length(phi_LR)
+            anglesFi = [phi_LR(i), theta_LR(i)]*(180/pi); % in degrees
+            Kernel_LR{ij}(:,i) = create_signal_multi_tensor_dki([anglesFi;anglesFi], [fraction 1-fraction], [ax_stick 0 0;zep_lambdas], ...
+                bmat{ij}(:,4), bmat{ij}(:,1:3), 1, 0, 0, K,offset);
+        end
+
+        bvals(index:index+ndirections(ij)-1) = bmat{ij}(:,4);
+        HRKernel(index:index+ndirections(ij)-1,:) = Kernel{ij};
+        LRKernel(index:index+ndirections(ij)-1,:) = Kernel_LR{ij};
+
+        % Just for the simulated signal - not needed in production version
+        %    R = eye(3,3);
+        %    D = diag(lambdas);
+        %    S_WM = exp(-bmat{ij}(:,4).*diag(bmat{ij}(:,1:3)*R*D*R'*bmat{ij}(:,1:3)'));
+        %    S_GM = exp(-bmat{ij}(:,4)*D_gm);
+        %    S_CSF = exp(-bmat{ij}(:,4)*D_csf);
+        %    S{ij} = f_wm*S_WM+f_gm*S_GM+f_csf*S_CSF;
+        %    Ssim(index:index+ndirections(ij)-1) = S{ij};
+
+        %
+        index = index+ndirections(ij);
+    end
+
+else
+    N = length(data.bvals);
+    bmat{1} = zeros(N,4);
+    bmat{1}(:,1:3) = data.bvecs;
+    bmat{1}(:,4) = data.bvals;
+
+    for i=1:length(phi)
+        anglesFi = [phi(i), theta(i)]*(180/pi); % in degrees
+        HRKernel(:,i) = fraction*create_signal_multi_tensor_dki(anglesFi, 1, [ax_stick 0 0], ...
+            bmat{1}(:,4), bmat{1}(:,1:3), 1, 0, 0, K,offset) + ...
+            (1-fraction)*create_signal_multi_tensor_dki(anglesFi, 1, zep_lambdas, ...
+            bmat{1}(:,4), bmat{1}(:,1:3), 1, 0, 0, K,offset);
+    end
+
+    for i=1:length(phi_LR)
+        anglesFi = [phi_LR(i), theta_LR(i)]*(180/pi); % in degrees
+        LRKernel(:,i) = fraction*create_signal_multi_tensor_dki(anglesFi, 1, [ax_stick 0 0], ...
+            bmat{1}(:,4), bmat{1}(:,1:3), 1, 0, 0, K,offset) + ...
+            (1-fraction)*create_signal_multi_tensor_dki(anglesFi, 1, zep_lambdas, ...
+            bmat{1}(:,4), bmat{1}(:,1:3), 1, 0, 0, K,offset);
+    end
+
 end
 
 end
