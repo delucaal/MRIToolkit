@@ -2408,13 +2408,25 @@ classdef MRTQuant < handle
         end
 
         function [DataRecon, noise_map, ncomponents] = PerformMPPCADenoising(varargin)
-            % Based on MRTRIX3 implementation of J. Veraart work on MP-PCA denoising
-            % (PMID 27523449)
-            % Expects data_name without extension (adds .nii)
-            % Extended with Martijn's (Froeling) suggestion to weight multiple windows
-            % Input arguments:
-            % nii_file: the target .nii file
-            % output: the output name prefix. Will add _denoised.nii
+            % Denoises 4D diffusion MRI data with Marchenko-Pastur PCA
+            % (MP-PCA, Veraart et al., PMID 27523449), in 5x5x5 sliding
+            % windows, in parallel over slabs of slices. Based on the MRtrix3
+            % implementation, extended with M. Froeling's suggestion to
+            % combine overlapping windows. Input arguments:
+            % nii_file: the 4D .nii or .nii.gz file to denoise
+            % output: the output prefix. Writes <output>_denoised.nii and
+            %   <output>_noisemap.nii (the estimated noise standard
+            %   deviation), as .nii.gz if the input is compressed or with
+            %   MRTQuant.EnforceNiiGz.
+            % Outputs (optional): the denoised data, the noise map and the
+            % number of signal components, as matrices.
+            % Example:
+            %   MRTQuant.PerformMPPCADenoising('nii_file','dwi.nii.gz','output','dwi')
+            if(isempty(varargin))
+                my_help('MRTQuant.PerformMPPCADenoising');
+                DataRecon = []; noise_map = []; ncomponents = [];
+                return;
+            end
 
             coptions = varargin;
             data_name = GiveValueForName(coptions,'nii_file');

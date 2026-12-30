@@ -23,6 +23,8 @@ Unreleased:
 - Fix: mrtd_preproc -out with a .nii extension produced "name..nii".
 - Documentation of the remaining public methods (NiftiIO_basic, MRTTrack
   deconvolution object, masking and b-matrix helpers).
+- API reference in docs/api, generated from the help text with
+  docs/make_api_reference.m (one page per public class).
 
 New in this version [1.7]:
 - Initial support for calculating structural connectivity (based on tools from EDTI)

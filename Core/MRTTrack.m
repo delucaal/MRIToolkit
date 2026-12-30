@@ -322,10 +322,17 @@ classdef MRTTrack < handle
         end
         
         function output = PerformDeconv(obj,nof_workers,low_mem_mode)
-            % Actually perform the deconvolution. All parameters must be set
-            % before hand using the dedicated functions. Output is a structure
-            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
-            % meant to be compatible with ExploreDTI-based fiber tractography.
+            % Performs the spherical deconvolution of the data (setData)
+            % with the response functions and method set beforehand (see
+            % isInitialized). Arguments (optional):
+            % nof_workers: number of parallel workers (default: all of the
+            %   local cluster)
+            % low_mem_mode: 1 to reduce memory use (default 0)
+            % Output: a struct with fields FOD (4D, amplitudes on the
+            % reconstruction directions), fractions (signal fraction of
+            % each response function) and RSS (residual sum of squares).
+            % Save it with SaveOutputToNii.
+            % Example: deconv = GRL.PerformDeconv();
             
             if(nargin < 2)
                 myCluster = parcluster('local');
@@ -650,10 +657,11 @@ classdef MRTTrack < handle
         end
 
         function output = PerformDeconvWithIterativeNNLS(obj,nof_workers,low_mem_mode)
-            % Actually perform the deconvolution. All parameters must be set
-            % before hand using the dedicated functions. Output is a structure
-            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
-            % meant to be compatible with ExploreDTI-based fiber tractography.
+            % Experimental alternative to PerformDeconv: selects the fiber
+            % orientations one at a time from the response function
+            % dictionary, refitting with non-negative least squares
+            % (lsqnonneg) while the residuals improve by at least 10%.
+            % Arguments and output as in PerformDeconv.
             
             if(nargin < 2)
                 myCluster = parcluster('local');
@@ -1107,10 +1115,11 @@ classdef MRTTrack < handle
         end
 
         function output = PerformDeconvWithIteratveMP(obj,max_fibers,nof_workers,low_mem_mode)
-            % Actually perform the deconvolution. All parameters must be set
-            % before hand using the dedicated functions. Output is a structure
-            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
-            % meant to be compatible with ExploreDTI-based fiber tractography.
+            % Experimental alternative to PerformDeconv, based on matching
+            % pursuit: selects up to max_fibers (1-3) fiber orientations per
+            % voxel from the response function dictionary, refitting with
+            % non-negative least squares. Other arguments and output as in
+            % PerformDeconv.
             
             if(nargin < 3)
                 myCluster = parcluster('local');
@@ -1342,10 +1351,11 @@ classdef MRTTrack < handle
         end   
 
         function output = OneVoxelDeconv(obj, Stot,LRKernel, HRKernel,min_bval)
-            % Actually perform the deconvolution. All parameters must be set
-            % before hand using the dedicated functions. Output is a structure
-            % with fields FOD and FOD_norm. FOD_norm is a rescaled version of the FOD
-            % meant to be compatible with ExploreDTI-based fiber tractography.
+            % Deconvolves the signal Stot of a single voxel with the given
+            % low/high resolution kernels (as PerformDeconv does for each
+            % voxel). min_bval: highest b-value considered as b = 0 for the
+            % signal normalization. Output: a struct with fields S0,
+            % fractions, WM_fod, RSS and fit. Mainly for testing.
             obj.setInnerShellWeighting(obj.inner_shells_weight);
             NC = obj.n_isotropic;
             ANC = obj.n_anisotropic;

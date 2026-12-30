@@ -73,7 +73,7 @@ The goal of MRIToolkit is to integrate [our research output](https://research.um
 | **Intended for** | Processing data with as few commands as possible | Advanced features, prototyping, extending the code |
 | **Location** | [`CommandLine/`](CommandLine) | [`Core/`](Core) |
 | **Stability** | Behaviour kept as unchanged as possible across versions | API may change when needed to implement new methods |
-| **Documentation** | [Documented](CommandLine/Readme.md) and actively improved | Limited; use `help` on individual functions |
+| **Documentation** | [Documented](CommandLine/Readme.md) and actively improved | [API reference](docs/api/README.md) and `help` on individual functions |
 
 > [!NOTE]
 > The command line tools currently also require MATLAB. Standalone compiled binaries are planned for a future release.
@@ -117,6 +117,7 @@ A step-by-step guide is also available as a [PDF](img/MRIToolkitInstallationNote
 
 - Worked examples are available in [`GettingStarted/`](GettingStarted).
 - Usage of each command line tool is described in [`CommandLine/Readme.md`](CommandLine/Readme.md).
+- All public classes and methods are described in the [API reference](docs/api/README.md).
 - Most functions accept MATLAB name/value argument pairs. Use the built-in help to list the available options, e.g.:
 
   ```matlab

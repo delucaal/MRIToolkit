@@ -22,4 +22,4 @@ See [Diffusion](Diffusion) for the full list. A good starting point:
 - **Command line:** [Example 0](Diffusion/0_CommandLine) runs a complete pipeline, from raw data to tractography, with one command per step.
 - **MATLAB:** [Example 1](Diffusion/2_Preprocessing_DTI) (preprocessing and DTI), followed by [Example 2](Diffusion/3_SphericalDeconv) (spherical deconvolution and tractography).
 
-Each script is split into `%%` sections, so it can be run step by step in the MATLAB editor. Use `help` on any function for all its options, e.g. `help MRTTrack.PerformGRL`.
+Each script is split into `%%` sections, so it can be run step by step in the MATLAB editor. Use `help` on any function for all its options, e.g. `help MRTTrack.PerformGRL`, or browse the [API reference](../docs/api/README.md).
