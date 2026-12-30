@@ -1,11 +1,15 @@
-%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
-%%% Alberto De Luca - a.deluca-2@umcutrecht.nl $%%%
-%%% Distributed under the terms of LGPLv3  %%%
-
+% MRTTrack - Spherical deconvolution (CSD, GRL, mFOD) and fiber
+% tractography. Type "methods MRTTrack" for the list of methods and
+% "help MRTTrack.<method>" for their usage.
+%
 % MRTTrack (former Spherical deconvolution) class - including GRL and mFOD
 % A. De Luca - UMC Utrecht - 28/10/2019 - a.deluca-2@umcutrecht.nl -
 % alberto.deluca.06@gmail.com
 % First version: 28/10/2019
+
+%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
+%%% Alberto De Luca - a.deluca-2@umcutrecht.nl $%%%
+%%% Distributed under the terms of LGPLv3  %%%
 
 classdef MRTTrack < handle
     properties
@@ -1688,8 +1692,8 @@ classdef MRTTrack < handle
             obj.deconv_method = method;
         end
         
-        % Sets the L2 regularization value.
         function setL2REG(obj,reg_val)
+            % Sets the L2 regularization value (L2LSQ and LASSO methods).
             obj.L2LSQ_reg = reg_val;
         end
         
@@ -1783,8 +1787,9 @@ classdef MRTTrack < handle
             methods = {'LSQ','L2LSQ','RL','dRL','dRL_W','RUMBA','LASSO','CONSTR','ADSNNLS'};
         end
         
-        % Check whether a method is actually supported
         function [boolean,method_id] = isSupportedMethod(method)
+            % Checks whether a deconvolution method is supported. Returns
+            % true/false and the index of the method in SupportedMethods.
             methods = SphericalDeconvolution.SupportedMethods();
             for method_id=1:length(methods)
                 if(strcmpi(methods{method_id},method))
@@ -3453,6 +3458,16 @@ classdef MRTTrack < handle
         end
         
         function FilterTractsANDGate(varargin)
+            % Selects (and optionally trims) streamlines based on their
+            % passage through one or two regions of interest. Input
+            % arguments:
+            % mat_file: the ExploreDTI-like .mat file of the data (reference)
+            % tract_file: the input tractography (.mat)
+            % output: the output tractography (.mat)
+            % params: struct with fields mask1 (and mask2 for filt_type 2
+            %   and 5): the ROIs, as 3D matrices in the space of mat_file.
+            %   Optional field keep_in_roi (filt_type 5, see below)
+            % filt_type: the selection criterion, one of:
             % filt_type 0: keep if pass once in params.mask1
             % filt_type 1: keep if pass at least twice in params.mask1
             % filt_type 2: keep if start in params.mask1 and end in params.mask2
@@ -3679,6 +3694,14 @@ classdef MRTTrack < handle
         end
         
         function ConcatenateMATTractographies(varargin)
+            % Merges two or more tractographies in ExploreDTI .mat format
+            % into a single file. All inputs must have the same voxel size.
+            % Input arguments:
+            % mat_file1, mat_file2, ...: the tractography .mat files to merge
+            % output: the output tractography .mat file
+            % Example:
+            %   MRTTrack.ConcatenateMATTractographies('mat_file1','A.mat',...
+            %       'mat_file2','B.mat','output','AB.mat')
             coptions = varargin;
             mat_file1 = GiveValueForName(coptions,'mat_file1');
             if(isempty(mat_file1))
@@ -4213,6 +4236,9 @@ classdef MRTTrack < handle
             % rf_dti: use a DTI based response function in place of recursive calibration.
             %         input as "FA MDx10^3(mm2/s)" of the desired response function, e.g "0.7 1.0"
             %         valid only in combination with csd
+            % test_mode: false (default) or true. Use the newer
+            %         (experimental) MRT_Library implementation of CSD in
+            %         place of the ExploreDTI one (csd only)
             if(isempty(varargin))
                 my_help('MRTTrack.PerformCSD');
                 return;
@@ -4992,8 +5018,15 @@ classdef MRTTrack < handle
             
         end
         
-        % TO DO: harmonize inputs and write help
         function SubsampleTractsUniform(tract_file,subfactor,output)
+            % Keeps one streamline every subfactor streamlines of a
+            % tractography in ExploreDTI .mat format.
+            % tract_file: the input tractography (.mat)
+            % subfactor: the subsampling factor, e.g. 10 keeps 10% of the
+            %   streamlines
+            % output: the output tractography (.mat)
+            % Note: unlike most MRIToolkit functions, this one takes
+            % positional arguments instead of name/value pairs.
             tracts = load(tract_file);
             indices = 1:subfactor:length(tracts.FList);
             tracts.TractAng = tracts.TractAng(indices);
@@ -5013,6 +5046,37 @@ classdef MRTTrack < handle
         end
 
        function PerformGRL(varargin)
+            % One-call Generalized Richardson-Lucy (GRL) deconvolution with
+            % automatic settings. The white matter response function is
+            % calibrated on the data (DKI, with a signal offset when
+            % b-values above 3000 s/mm2 are present) and combined with two
+            % isotropic response functions (0.7 and 3 um2/ms). Input
+            % arguments:
+            % mat_file: the ExploreDTI-like .mat file of the data
+            % output: the output prefix
+            % eigvals: (optional) eigenvalues of the white matter response
+            %   function in mm2/s, as [L1 L2 L3]. If empty (default), they
+            %   are estimated from the data together with K and offset
+            % K: (optional) kurtosis of the white matter response function
+            %   (default 0, used only with eigvals)
+            % offset: (optional) signal offset of the white matter response
+            %   function (default 0, used only with eigvals)
+            % calibration_mask: (optional) mask where the response function
+            %   is calibrated. Default: the brain mask of mat_file
+            % normalize_fod: true or false (default). Normalize the FODs by
+            %   the signal fractions
+            % backward_compatibility: true or false (default). Reproduce the
+            %   settings of earlier versions (no offset, inner shell
+            %   weighting 0.2)
+            % Outputs: the FOD and fractions as written by SaveOutputToNii,
+            %   and output.mat with the deconvolution results and the
+            %   description of the response functions.
+            % Example:
+            %   MRTTrack.PerformGRL('mat_file','dwi.mat','output','GRL')
+            if(isempty(varargin))
+                my_help('MRTTrack.PerformGRL');
+                return;
+            end
 
             coptions = varargin;
             mat_file = GiveValueForName(coptions,'mat_file');

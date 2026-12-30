@@ -1,42 +1,71 @@
 function mrtd_deconv_fod(varargin)
-    disp('mrtd_deconv_fod');
-    coptions = varargin;
-    % if(length(varargin{1}) > 1)
-    %     coptions = varargin{1};
-    % end
-    %     disp(varargin)
+%MRTD_DECONV_FOD Estimate fiber orientation distributions (FOD) with spherical deconvolution.
+%
+%   Usage:
+%     mrtd_deconv_fod -method method -nii file.nii -bval file.bval -bvec file.bvec -out prefix [options]
+%     mrtd_deconv_fod -method method -mat file.mat -out prefix [options]
+%
+%   Required:
+%     -method           "csd", "mscsd", "grl", "grl_auto", "mfod" or "lasso"
+%                       (default "csd")
+%     -nii              4D diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -mat              alternatively, an ExploreDTI-compatible .mat file.
+%                       Replaces -nii, -bval and -bvec
+%     -out              output prefix
+%
+%   Options:
+%     -grad_perm        permutation of the gradient directions:
+%                       1=[x y z] (default) 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
+%     -grad_flip        sign flip of the gradient directions:
+%                       1=[x y z] (default) 2=[-x y z] 3=[x -y z] 4=[x y -z]
+%     -lmax             spherical harmonics order (default 8; csd and mscsd)
+%     -t1_seg           T1 segmentation from "fsl_anat" (mscsd only)
+%
+%   Options for grl, mfod and lasso:
+%     -aniso_rf_dti     add an anisotropic response function (DTI model).
+%                       Eigenvalues in um2/ms, e.g. "1.7 0.2 0.2"
+%     -aniso_rf_dki     add an anisotropic response function (DKI model).
+%                       Eigenvalues in um2/ms and mean kurtosis, e.g.
+%                       "1.7 0.2 0.2 1", or "auto" to estimate it from the data
+%     -aniso_rf_noddi   add an anisotropic response function (NODDI model).
+%                       Six values: "intra-cellular-volume free-diffusivity*10^9
+%                       watson-concentration isotropic-fraction
+%                       isotropic-diffusivity b0-amplitude"
+%     -iso_rf           add an isotropic response function (ADC model).
+%                       Diffusivity in um2/ms, e.g. 0.7 for GM, 3 for CSF.
+%                       Can be repeated
+%     -shell_weight     inner-shell weighting factor (grl only, default 0.2)
+%     -reg_factor       regularization factor (mfod and lasso only, default 0.01)
+%
+%   Methods:
+%     csd       Constrained Spherical Deconvolution (Tournier et al. 2007)
+%     mscsd     Multi-shell CSD (Jeurissen et al. 2014), using -t1_seg
+%     grl       Generalized Richardson-Lucy with user-defined response functions
+%     grl_auto  Generalized Richardson-Lucy with automatic default settings
+%     mfod      multi-compartment FOD (De Luca et al.); requires the NODDI toolbox
+%                for -aniso_rf_noddi
+%     lasso     L1-regularized deconvolution
+%
+%   Outputs (grl, mfod, lasso):
+%     prefix_CSD_FOD.nii    FOD in spherical harmonics
+%     prefix_fractions.nii  signal fractions of the response functions
+%     prefix_RSS.nii        residual sum of squares
+%
+%   Examples:
+%     mrtd_deconv_fod -method grl_auto -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out GRL
+%     mrtd_deconv_fod -method mfod -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out mFOD ...
+%         -aniso_rf_dki auto -aniso_rf_noddi "0.4 1.7 1 0 3 1" -iso_rf 3
+%
+%   See also MRTTrack.PerformCSD, MRTTrack.PerformGRL, MRTTrack, mrtd_track
 
+    coptions = mrtd_parse_options('mrtd_deconv_fod', varargin, {'-method','-nii','-bval','-bvec','-mat','-out','-grad_perm','-grad_flip','-lmax','-t1_seg','-aniso_rf_dti','-aniso_rf_dki','-aniso_rf_noddi','-iso_rf','-shell_weight','-reg_factor'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tool performs spherical deconvolution of (multi-shell) diffusion MRI data';
-        help = [help newline];
-        help = [help newline 'usage: mrtd_deconv_fod -method chosen_method -nii file.nii -bval file.bval -bvec file.bvec -out corrected_file.nii (other_options)'];
-        help = [help newline];
-        help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-            ' 4=[x z y] =[y z x] 6=[z x y]'];
-        help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]'];
-        help = [help newline '-method: one in "csd","mscsd","grl","grl_auto","mfod","lasso"]'];
-        help = [help newline '-t1_seg: T1 segmentation file derived from "fsl_anat" (mscsd only)'];
-        help = [help newline '-lmax: spherical harmonics order'];
-        help = [help newline '-mat: provide an ExploreDTI-compatible .MAT file. Overrides -nii -bval -bvec'];
-        help = [help newline '-preserve_header: 0 (default) use a normalized ExploreDTI-like header, or 1 to preserve the original reference to world coordinates.'];
-        help = [help newline '                  If you plan on using ExploreDTI in subsequent steps, please use the normalized header.'];
-        help = [help newline];
-        help = [help newline 'GRL - mFOD specific options'];
-        help = [help newline];
-        help = [help newline '-aniso_rf_dti: Add an anisotropic RF using the DTI model. Specify the eigenvalues in ms2/um2 as "1.7 0.2 0.2"'];
-        help = [help newline '-aniso_rf_dki: Add an anisotropic RF using the DKI model. Specify the eigenvalues in ms2/um2 and the mean kurtosis as "1.7 0.2 0.2 1" or "auto" to estimate from the data'];
-        help = [help newline '-aniso_rf_noddi: Add an anisotropic RF using the NODDI model. Specify 6 parameters  "intra-cellular-volume free-diffusivity*10^9 watson-concentration isotropic-fraction isotropic-diffusivity b0-amplitude"'];
-        help = [help newline '-iso_rf: Add an isotropic RF using the ADC model. Specify the diffusivity in um2/ms, as 0.7 for GM and 3 for CSF'];
-        help = [help newline '-shell_weight: Inner-shell weighting factor (GRL only)'];
-        help = [help newline '-reg_factor: regularization factor (mFOD and LASSO only, default is 0.01)'];
-        help = [help newline];
-        help = [help newline 'GRL default usage: mrtd_deconv_fod -method grl_auto -nii file.nii -bval file.bval -bvec file.bvec -out GRL_processing'];
-        help = [help newline 'mFOD default usage: mrtd_deconv_fod -method mfod -nii file.nii -bval file.bval -bvec file.bvec -out mFOD_processing -aniso_rf_dki "auto" -aniso_rf_noddi "0.4 1.7 1 0 3 1" -iso_rf 3'];
-        help = [help newline];
-        fprintf(help);
-
+        mrtd_print_help('mrtd_deconv_fod');
         return
     end
+    disp('mrtd_deconv_fod');
 
 nii_file = '';
 bval_file = '';
@@ -51,6 +80,7 @@ aniso_rf = {};
 iso_rf = {};
 lmax = 8;
 reg_factor = 0.01;
+shell_weight = 0.2;
 
 for input_id =1:2:length(coptions)
     value = coptions{input_id};
@@ -83,7 +113,9 @@ for input_id =1:2:length(coptions)
     elseif(strcmp(value,'-mat'))
         mat_file = coptions{input_id+1};
     elseif(strcmp(value,'-reg_factor'))
-        reg_factor = coptions{input_id+1};
+        reg_factor = str2double(coptions{input_id+1});
+    elseif(strcmp(value,'-shell_weight'))
+        shell_weight = str2double(coptions{input_id+1});
     end
     
 end
@@ -156,7 +188,7 @@ elseif(strcmp(deconv_method,'grl') || strcmp(deconv_method,'mfod') || strcmp(dec
     end
     
     if(strcmp(deconv_method,'grl'))
-        SD.setInnerShellWeighting(0.2); % Do not loose angular resolution due to the lower shells
+        SD.setInnerShellWeighting(shell_weight); % Default 0.2: do not lose angular resolution due to the lower shells
         SD.AutomaticDRLDamping(); % see Dell'Acqua 2013
         SD.setDeconvMethod('dRL'); % damped Richardson Lucy
     elseif(strcmp(deconv_method,'mfod'))
@@ -174,7 +206,7 @@ elseif(strcmp(deconv_method,'grl') || strcmp(deconv_method,'mfod') || strcmp(dec
 elseif(strcmp(deconv_method,'grl_auto'))
     MRTTrack.PerformGRL('mat_file',temp_mat_file,'output',outfile); 
 else
-    error(['Unknown deconvolution method ' method]);
+    error(['Unknown deconvolution method ' deconv_method]);
 end
 
 end

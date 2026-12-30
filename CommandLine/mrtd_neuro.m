@@ -1,25 +1,31 @@
 function mrtd_neuro(varargin)
-    disp('mrtd_neuro');
-    coptions = varargin;
-    % if(length(varargin{1}) > 1)
-    %     coptions = varargin{1};
-    % end
-    %     disp(varargin)
+%MRTD_NEURO Run common neuroimaging pipelines on structural images.
+%
+%   Usage:
+%     mrtd_neuro -apply pipeline -t1 t1.nii -out output [options]
+%
+%   Required:
+%     -apply            "cat12pipeline" = segmentation with CAT12 (requires
+%                       SPM12 and CAT12), or "brainextraction" = brain
+%                       extraction by registration to the MNI template
+%     -t1               T1-weighted image (.nii or .nii.gz)
+%     -out              output folder (cat12pipeline) or output file
+%                       (brainextraction)
+%
+%   Options:
+%     -flair            FLAIR image (.nii or .nii.gz), cat12pipeline only
+%
+%   Example:
+%     mrtd_neuro -apply brainextraction -t1 T1.nii -out T1_brain.nii
+%
+%   See also Neuro.CAT12Pipeline, Neuro.BrainExtractionWithRegistration
 
+    coptions = mrtd_parse_options('mrtd_neuro', varargin, {'-apply','-t1','-flair','-out'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tool performs some neuroimaging tasks';
-        help = [help newline];
-        help = [help newline 'FOD-based usage: mrtd_neuro -t1 t1_file.nii -flair flair.nii -apply cat12pipeline/brainextraction -out output_folder'];
-        help = [help newline];
-        help = [help newline '-t1: T1-weighted .nii file'];
-        help = [help newline '-flair: FLAIR .nii file'];
-        help = [help newline '-out: output folder (for cat12) or output file'];
-        help = [help newline '-apply: "cat12pipeline" or "brainextraction"'];
-        help = [help newline];
-        fprintf(help);
-
+        mrtd_print_help('mrtd_neuro');
         return
     end
+    disp('mrtd_neuro');
 
 t1_file = '';
 flair_file = '';

@@ -1,23 +1,38 @@
 function mrtd_coordsys_check(varargin)
-    disp('mrtd_coordsys_check');
-    coptions = varargin;
-    % if(length(varargin{1}) > 1)
-    %     coptions = varargin{1};
-    % end
-    %     disp(varargin)
+%MRTD_COORDSYS_CHECK Check whether the spatial dimensions need to be flipped or permuted.
+%
+%   Saves a screenshot comparing the original data with the data after the
+%   requested flip/permutation, to verify the orientation before processing.
+%
+%   Usage:
+%     mrtd_coordsys_check -nii file.nii -bval file.bval -bvec file.bvec -out screenshot [options]
+%
+%   Required:
+%     -nii              diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -out              screenshot name, without extension
+%
+%   Options:
+%     -perm             permutation of the spatial dimensions, e.g. "2 1 3"
+%                       (default "1 2 3")
+%     -flip             flip of the spatial dimensions, e.g. "0 1 0"
+%                       (default "0 0 0")
+%
+%   Outputs:
+%     screenshot.png    original (left) and flipped/permuted (right) data
+%
+%   Example:
+%     mrtd_coordsys_check -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out check -flip "0 1 0"
+%
+%   See also mrtd_coordsys_fix, mrtd_test_gradients
 
+    coptions = mrtd_parse_options('mrtd_coordsys_check', varargin, {'-nii','-bval','-bvec','-out','-perm','-flip'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tools can be used to check whether spatial dimension flip / permute are needed to properly process the given diffusion MRI data';
-        help = [help newline];
-        help = [help newline 'usage: mrtd_coordsys_check -nii file.nii -bval file.bval -bvec file.bvec -out screenshot_file_no_extension (other_options)'];
-        help = [help newline];
-        help = [help newline '-perm: how to permute the spatial dimensions,e.g. "1 2 3" or "2 1 3" etc.'];
-        help = [help newline '-flip: how to flip the spatial dimensions, e.g. "0 0 0" or "0 1 0" etc.'];
-        help = [help newline];
-        fprintf(help);
-        
+        mrtd_print_help('mrtd_coordsys_check');
         return
     end
+    disp('mrtd_coordsys_check');
         
     file_in = GiveValueForName(coptions,'-nii');
     if(isempty(file_in))

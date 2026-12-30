@@ -1,14 +1,23 @@
+% This class executes common automatic pipelines and structures their
+% output in an MRIToolkit friendly way
+
 %%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
 %%% Alberto De Luca - alberto@isi.uu.nl $%%%
 %%% Distributed under the terms of LGPLv3  %%%
-
-% This class executes common automatic pipelines and structures their
-% output in an MRIToolkit friendly way
 
 classdef Neuro < handle
    methods (Static)
        
        function CAT12Pipeline(varargin)
+            % Runs the CAT12 segmentation pipeline on a T1-weighted image,
+            % optionally together with a FLAIR image. Requires SPM12 and
+            % CAT12 (MRIToolkit.spm_path must be set). Input arguments:
+            % nii_file: the T1-weighted .nii(.gz)
+            % flair_file: (optional) the FLAIR .nii(.gz)
+            % output: (optional) output folder. Default: a folder named
+            %   as nii_file with suffix _CAT12
+            % force_wmh: 0 (default) or 1, force the white matter
+            %   hyperintensity segmentation
             global MRIToolkit
             if(isempty(MRIToolkit.spm_path))
                error('No SPM path was specified. Please add it to the MRIToolkitDefineLocalVars.m file');               
@@ -45,6 +54,12 @@ classdef Neuro < handle
        end
        
        function CAT12ApplyDeformation(varargin)
+            % Applies a CAT12 deformation field to an image (nearest
+            % neighbour interpolation, no modulation). Requires SPM12 and
+            % CAT12. The output is saved next to nii_file with prefix "w",
+            % together with a flipped version (suffix _FP). Input arguments:
+            % nii_file: the image to transform (.nii)
+            % field_file: the CAT12 deformation field (.nii)
             coptions = varargin;
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
@@ -68,6 +83,9 @@ classdef Neuro < handle
        end
        
        function SPMBiasFieldCorrection(varargin)
+            % Corrects the bias field of a structural image with SPM12.
+            % Input arguments:
+            % nii_file: the image to correct (.nii)
             coptions = varargin;
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
@@ -79,6 +97,15 @@ classdef Neuro < handle
        end
        
        function MakeAnimatedGIFOfVolume(varargin)
+            % Saves an animated GIF scrolling through the slices of a 3D
+            % volume, optionally with an overlay (hot colormap, transparent
+            % where zero). Input arguments:
+            % vol: the 3D volume (matrix)
+            % gif_file: the output .gif file
+            % overlay: (optional) a 3D matrix of the same size as vol
+            % axes: slicing direction, 1 (default), 2 or 3
+            % interactive: 1 (default) shows the figure while writing,
+            %   0 renders it off-screen
             coptions = varargin;
             gif_file = GiveValueForName(coptions,'gif_file');
             if(isempty(gif_file))
@@ -97,7 +124,7 @@ classdef Neuro < handle
                 overlay_in = [];
             end
             ref_ax = GiveValueForName(coptions,'axes');
-            if(isempty(overlay_in))
+            if(isempty(ref_ax))
                 ref_ax = 1;
             end           
             
@@ -153,9 +180,12 @@ classdef Neuro < handle
  
        end
 
-       % This function is meant to perform brain extraction on T1/T2/FLAIR
-       % images by performing a non-linear registration of the MNI template
        function BrainExtractionWithRegistration(varargin)
+            % Brain extraction of T1/T2/FLAIR images by non-linear
+            % registration (Elastix) of the MNI152 template to the image
+            % and transformation of the MNI brain mask. Input arguments:
+            % nii_file: the image to skull-strip (.nii)
+            % output: the output brain-extracted image (.nii)
             coptions = varargin;
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
@@ -188,9 +218,15 @@ classdef Neuro < handle
             rmdir(temp_direc,'s');
        end
 
-       % Reconstruct structural connectivity given whole brain tractography
-       % and corresponding brain parcellations in native space.
        function StructuralConnectivityAnalysis(varargin)
+            % Reconstructs structural connectivity matrices from a whole
+            % brain tractography and a brain parcellation in native space
+            % (based on the ExploreDTI network analysis). Input arguments:
+            % mat_file: the ExploreDTI-like .mat file of the data
+            % tract_file: the whole brain tractography (.mat)
+            % label_file: the parcellation (.nii) in the space of mat_file
+            % labels_txt: text file with the names of the labels
+            % output: the output folder
             coptions = varargin;
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))

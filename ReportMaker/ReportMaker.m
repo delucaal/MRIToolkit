@@ -1,4 +1,15 @@
 
+% Generates an HTML report with images (static, animated or in a 3D viewer)
+% of the same outputs for every subject of a study, for quality control.
+%
+% Example:
+%   RPM = ReportMaker();
+%   RPM.AddDataFolder(pwd);
+%   RPM.AddFolders('RawNii');   % one subfolder per subject
+%   RPM.AddImage2Scan('FA','dwi','*_FA.nii*',1,0,1,0,colormap('gray'),0,5);
+%   RPM.Process('QC_Report');
+%
+% See also GettingStarted/Diffusion/5_StudyQA
 classdef ReportMaker < handle
    properties
        datafolder
@@ -11,6 +22,7 @@ classdef ReportMaker < handle
    methods
       
        function out = ReportMaker()
+           % Creates an empty report.
            out.folders2scan = {};
            out.images2scan = {};
            out.output_folder = '';
@@ -19,14 +31,17 @@ classdef ReportMaker < handle
        end
        
        function me = AddFolder(me,folder)
+            % Adds one subject folder to the report.
             me.folders2scan(end+1) = {folder};
        end
        
        function me = AddDataFolder(me,folder)
+           % Sets the root folder of the data.
            me.datafolder = folder;
        end
        
        function me = AddFolders(me,root_folder)
+          % Adds every subfolder of root_folder (one per subject).
           folders = dir(root_folder);
           for foid=1:length(folders)
              if(strcmpi(folders(foid).name(1),'.') > 0)
@@ -37,6 +52,21 @@ classdef ReportMaker < handle
        end
        
        function me = AddImage2Scan(me,label,rel_path_to_file,search_string,axial_coronal_sagittal,link_to_viewer,make_gif,multi_slice,colormap,overlay_on,stride)
+            % Adds a column to the report, showing the same image for each
+            % subject folder. Arguments:
+            % label: the column title
+            % rel_path_to_file: subfolder of each subject folder, e.g. 'dwi'
+            % search_string: file name pattern, e.g. '*_FA.nii*'
+            % axial_coronal_sagittal: view, 1 = axial, 2 = coronal,
+            %   3 = sagittal
+            % link_to_viewer: 1 = open the image in an interactive 3D
+            %   viewer (Papaya), 0 = static image
+            % make_gif: 1 = animated GIF through the slices, 0 = still
+            % multi_slice: 1 = show multiple slices (still images only)
+            % colormap: an N x 3 colormap, e.g. colormap('gray')
+            % overlay_on: 0 = no overlay, or the index of a previously added
+            %   image to use as background
+            % stride: step between the slices shown
             img.label = label;
             img.rel_path_to_file = rel_path_to_file;
             img.search_string = search_string;
@@ -51,6 +81,8 @@ classdef ReportMaker < handle
        end
        
        function me = Process(me,out_folder)
+            % Generates the report in out_folder (index HTML page plus an
+            % Images folder).
             me.output_folder = out_folder;
             if(exist(me.output_folder,'dir') < 1)
                 mkdir(me.output_folder);

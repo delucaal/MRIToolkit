@@ -1,23 +1,39 @@
 function mrtd_test_gradients(varargin)
-    coptions = varargin;
-    if(length(varargin{1}) > 1)
-        coptions = varargin{1};
-    end
-    %     disp(varargin)
+%MRTD_TEST_GRADIENTS Check whether the gradient directions need to be flipped or permuted.
+%
+%   Fits DTI with the requested gradient flip/permutation and saves a
+%   screenshot of the principal diffusion directions on top of the FA, so
+%   that the fiber orientations can be checked visually.
+%
+%   Usage:
+%     mrtd_test_gradients -nii file.nii -bval file.bval -bvec file.bvec -out screenshot [options]
+%
+%   Required:
+%     -nii              4D diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -out              screenshot name, without extension
+%
+%   Options:
+%     -grad_perm        permutation of the gradient directions:
+%                       1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
+%     -grad_flip        sign flip of the gradient directions:
+%                       1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]
+%
+%   Outputs:
+%     screenshot.png    axial (left) and sagittal (right) views
+%
+%   Example:
+%     mrtd_test_gradients -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out grad_check -grad_flip 2
+%
+%   See also mrtd_coordsys_check
 
+    coptions = mrtd_parse_options('mrtd_test_gradients', varargin, {'-nii','-bval','-bvec','-out','-grad_perm','-grad_flip'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tools can be used to check whether gradients flip / permute are needed to properly process the given diffusion MRI data';
-        help = [help newline];
-        help = [help newline 'usage: mrtd_test_gradients -nii file.nii -bval file.bval -bvec file.bvec -out screenshot_file_no_extension (other_options)'];
-        help = [help newline];
-        help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-                   ' 4=[x z y] =[y z x] 6=[z x y]'];
-        help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]'];
-        help = [help newline];
-        fprintf(help);
-        
+        mrtd_print_help('mrtd_test_gradients');
         return
     end
+    disp('mrtd_test_gradients');
         
     file_in = GiveValueForName(coptions,'-nii');
     if(isempty(file_in))

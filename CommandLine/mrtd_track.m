@@ -1,35 +1,49 @@
 function mrtd_track(varargin)
-    disp('mrtd_track');
-    coptions = varargin;
-    % if(nargin > 0 && length(varargin{1}) > 1)
-    %     coptions = varargin{1};
-    % else
-    %     coptions = {};
-    % end
-    %     disp(varargin)
+%MRTD_TRACK Whole-brain deterministic fiber tractography based on DTI or an FOD.
+%
+%   Usage:
+%     DTI-based: mrtd_track -nii file.nii -bval file.bval -bvec file.bvec -out tracts.mat [options]
+%     FOD-based: mrtd_track -nii file.nii -bval file.bval -bvec file.bvec -fod fod.nii -out tracts.mat [options]
+%
+%   Required:
+%     -nii              4D diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -mat              alternatively, an ExploreDTI-compatible .mat file.
+%                       Replaces -nii, -bval and -bvec
+%     -out              output tractography (.mat)
+%
+%   Options:
+%     -fod              FOD in spherical harmonics (.nii), e.g. from
+%                       mrtd_deconv_fod. If omitted, DTI-based tracking is used
+%     -grad_perm        permutation of the gradient directions:
+%                       1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
+%     -grad_flip        sign flip of the gradient directions:
+%                       1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]
+%     -seed_res         seeding resolution in mm (default 2)
+%     -seed_mask        seeding mask (.nii). Default: whole volume
+%     -step             step size in mm (default 1)
+%     -angle            angle threshold in degrees (default 30)
+%     -fod_thresh       FOD amplitude threshold to stop tracking
+%                       (default 0.1; FOD-based only)
+%     -minfiberlength   minimum fiber length in mm (default 30)
+%     -maxfiberlength   maximum fiber length in mm (default 500)
+%
+%   Outputs:
+%     tracts.mat        tractography in ExploreDTI format
+%     tracts.tck        the same tractography in MRtrix format
+%
+%   Example:
+%     mrtd_track -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -fod GRL_CSD_FOD.nii -out tracts.mat
+%
+%   See also MRTTrack.PerformDTIBased_FiberTracking, MRTTrack.PerformFODBased_FiberTracking
 
+    coptions = mrtd_parse_options('mrtd_track', varargin, {'-nii','-bval','-bvec','-mat','-out','-fod','-grad_perm','-grad_flip','-seed_res','-seed_mask','-step','-angle','-fod_thresh','-minfiberlength','-maxfiberlength'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tool performs (deterministic) fiber tractography based on either DTI or FOD.';
-        help = [help newline];
-        help = [help newline 'DTI-based usage: mrtd_track -nii file.nii -bval file.bval -bvec file.bvec -out track.mat (other_options)'];
-        help = [help newline 'FOD-based usage: mrtd_track -nii file.nii -bval file.bval -bvec file.bvec  -fod file.nii -out track.mat (other_options)'];
-        help = [help newline];
-        help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-            ' 4=[x z y] =[y z x] 6=[z x y] (DTI only)'];
-        help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z] (DTI only)'];
-        help = [help newline '-seed_res: the seeding resolution in mm (default 2)'];
-        help = [help newline '-step: the step size in mm (default 1)'];
-        help = [help newline '-angle: angle threshod in degrees (default 30)'];
-        help = [help newline '-fod_thresh: amplitude threshold of the FOD peaks (default 0.1)'];
-        help = [help newline '-seed_mask: a .nii file containing a seeding mask'];
-        help = [help newline '-minfiberlength: minimum fiber length in mm (default 30mm)'];
-        help = [help newline '-maxfiberlength: maximum fiber length in mm (default 500mm)'];
-        help = [help newline '-mat: provide an ExploreDTI-compatible .MAT file. Overrides -nii -bval -bvec'];
-        help = [help newline];
-        fprintf(help);
-
+        mrtd_print_help('mrtd_track');
         return
     end
+    disp('mrtd_track');
 
 nii_file = '';
 bval_file = '';
@@ -68,9 +82,9 @@ for input_id =1:2:length(coptions)
     elseif(strcmp(value,'-fod_thresh'))
         fod_thresh = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-grad_perm'))
-        grad_perm = coptions{input_id+1};
+        grad_perm = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-grad_flip'))
-        grad_flip = coptions{input_id+1};
+        grad_flip = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-minfiberlength'))
         fiberlength(1) = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-maxfiberlength'))
@@ -95,7 +109,7 @@ if(isempty(mat_file))
     elseif(isempty(bvec_file))
         error('Missing mandatory argument -bvec');
     end
-    temp_mat_file = MRTD.QuickNiiBvalBvecToMat('nii_file',nii_file,...
+    temp_mat_file = MRTQuant.QuickNiiBvalBvecToMat('nii_file',nii_file,...
     'bval_file',bval_file,'bvec_file',bvec_file,'grad_perm',grad_perm,...
     'grad_flip',grad_flip);
 else

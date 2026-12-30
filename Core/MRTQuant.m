@@ -1,11 +1,16 @@
-%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
-%%% Alberto De Luca - alberto@isi.uu.nl $%%%
-%%% Distributed under the terms of LGPLv3  %%%
-
+% MRTQuant - Diffusion MRI quantification: NIfTI I/O, preprocessing,
+% DTI/DKI and other signal models. Type "methods MRTQuant" for the list of
+% methods and "help MRTQuant.<method>" for their usage.
+%
 % This class implements methods for the MRIToolkit diffusion pipeline
 % Differently from other classes (as EDTI), the input / output of this
 % class are Niftis and other exchangeble formats (in addition to
 % ExploreDTI-compatible .mat files)
+
+%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
+%%% Alberto De Luca - alberto@isi.uu.nl $%%%
+%%% Distributed under the terms of LGPLv3  %%%
+
 classdef MRTQuant < handle
     methods(Static)
 
@@ -38,12 +43,16 @@ classdef MRTQuant < handle
             % Writes a data matrix to nifti as specified in file_name. data
             % must be a struct with fields img (the matrix) and VD (voxel
             % dimension)
-            % use_original_header -> 1/0. If 1, will use the original header also on
-            %       the output image (disabled by default)
+            % use_original_header -> 1/0. If 1 (default), the original
+            %       header (data.hdr, if present) is used for the output
+            %       image. If 0, or if data has no hdr field, a new
+            %       ExploreDTI-like header is created
             % restore_spatial -> 1/0. If 1, will invert the execution of
             %       ConformSpatialDimensions if previously executed
             %       (disabled by default). Requires "use_original_header"
             %       to be 1.
+            % is_mask -> 1/0. If 1, the image is saved as logical (mask).
+            %       0 by default
             global MRIToolkit;
             if(nargin < 3)
                 use_original_header = 1;
@@ -258,8 +267,7 @@ classdef MRTQuant < handle
             % or, alternatively
             % bval: the input bvals as variable
             % bvec: the input bvecs as variable
-
-            % output: the output b-matrix .txt file
+            % output: the output b-matrix .txt file (optional)
             if( isempty(varargin))
                 my_help('MRTQuant.b_Matrix_from_bval_bvec');
                 bmat = [];
@@ -3362,10 +3370,12 @@ classdef MRTQuant < handle
 
         end
 
-        % Cleanup residual content of all temporary folders MRIToolkit
-        % could have generated (Do not execute while other instances of
-        % MRIToolkit are running!!!)
         function CleanupTemporaryFolders()
+            % Deletes residual temporary files and folders that MRIToolkit
+            % may have left in tempdir (names starting with mrtd_, MRT_,
+            % FSL_ and tempnii). Do not run while other instances of
+            % MRIToolkit are running, as their temporary files would be
+            % deleted as well.
             tf = tempdir;
             identifiers = {'mrtd_','MRT_','FSL_'};
             for id=1:length(identifiers)
@@ -3384,6 +3394,19 @@ classdef MRTQuant < handle
         end
 
         function [Lambdas, FA, MD, IsotropicKurtosis, Offset] = FitModel_IsotropicKurtosis_Offset(data,fit_offset)
+            % Fits a diffusion tensor with an isotropic kurtosis term in
+            % each voxel of the mask (weighted least squares), optionally
+            % followed by a non-linear fit including a signal offset.
+            % Input arguments:
+            % data: MRIToolkit data structure with fields img, bvals, bvecs
+            %   and mask (e.g., from MRTQuant.EDTI_Data_2_MRIToolkit)
+            % fit_offset: 0 (default) or 1, also fit a constant signal
+            %   offset (useful at high b-values)
+            % Outputs:
+            % Lambdas: eigenvalues of the tensor (4D, sorted descending)
+            % FA, MD: fractional anisotropy and mean diffusivity maps
+            % IsotropicKurtosis: isotropic kurtosis map
+            % Offset: offset map (NaN if fit_offset is 0)
             data.img = single(data.img);
             [sx,sy,sz,st] = size(data.img);
             signal_stack = reshape(data.img,sx*sy*sz,st);

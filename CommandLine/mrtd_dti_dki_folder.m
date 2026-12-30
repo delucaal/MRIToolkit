@@ -1,28 +1,41 @@
 
 function mrtd_dti_dki_folder(varargin)
-disp('mrtd_dti_dki_folder');
-coptions = varargin;
-if(isdeployed && length(varargin{1}) > 1)
-    coptions = varargin{1};
-end
-%     disp(varargin)
+%MRTD_DTI_DKI_FOLDER Fit DTI or DKI to all datasets in a folder (in parallel).
+%
+%   Usage:
+%     mrtd_dti_dki_folder -folder target_folder [options]
+%
+%   Every file.bval in target_folder is processed together with the
+%   corresponding file.nii and file.bvec, using mrtd_dti_dki with output
+%   prefix "file". Datasets that already have a file_L1.nii output are
+%   skipped. Requires the Parallel Computing Toolbox.
+%
+%   Required:
+%     -folder           folder containing the .nii/.bval/.bvec files
+%
+%   Options:
+%     -dki              0 = DTI fit (default), 1 = DKI fit
+%     -estimator        "ols" (default), "wls", "nls" or "rekindle"
+%     -grad_perm        permutation of the gradient directions (see mrtd_dti_dki)
+%     -grad_flip        sign flip of the gradient directions (see mrtd_dti_dki)
+%     -dki_constraints  constrain the diagonal kurtosis values to "min max",
+%                       e.g. "0 Inf". Do not combine with -mkcurve
+%     -mkcurve          0 (default) or 1 = stabilize DKI with the MK-curve method
+%
+%   Outputs:
+%     The outputs of mrtd_dti_dki, next to each input dataset.
+%
+%   Example:
+%     mrtd_dti_dki_folder -folder /data/study -dki 1 -estimator wls
+%
+%   See also mrtd_dti_dki
 
-if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-    help = 'This tool performs DTI or DKI fit of diffusion MRI data in an entire folder';
-    help = [help newline];
-    help = [help newline 'usage: mrtd_dti_dki_folder -dki 0-1 -folder target_folder (other_options)'];
-    help = [help newline];
-    help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-        ' 4=[x z y] =[y z x] 6=[z x y]'];
-    help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]'];
-    help = [help newline '-estimator: one in "ols" (ordinary least squares),"wls" (weighted ls), "rekindle" (robust)'];
-    help = [help newline '-constraint_:dki: stabilize DKI with the a DKI constraint (>0) - exclusive with the following'];
-    help = [help newline '-mkcurve: stabilize DKI with the MK-Curve method (Fan et al.)'];
-    help = [help newline];
-    fprintf(help);
-    
-    return
-end
+    coptions = mrtd_parse_options('mrtd_dti_dki_folder', varargin, {'-folder','-dki','-estimator','-grad_perm','-grad_flip','-dki_constraints','-mkcurve'});
+    if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
+        mrtd_print_help('mrtd_dti_dki_folder');
+        return
+    end
+    disp('mrtd_dti_dki_folder');
 
 tgt_folder = '';
 grad_perm = '';

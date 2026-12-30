@@ -1,35 +1,55 @@
 function mrtd_preproc(varargin)
-    disp('mrtd_preproc');
-    global MRIToolkit;
-    coptions = varargin;
-    if(nargin > 0 && iscell(varargin{1}) && length(varargin{1}) > 1)
-        coptions = varargin{1};
-    end
-    %     disp(varargin)
+%MRTD_PREPROC Preprocess diffusion MRI data.
+%
+%   Optionally performs signal drift correction, MP-PCA denoising and Gibbs
+%   ringing correction, then motion, eddy current and (optionally) EPI
+%   distortion correction. The b-matrix is reoriented automatically.
+%
+%   Usage:
+%     mrtd_preproc -nii file.nii -bval file.bval -bvec file.bvec -out corrected [options]
+%
+%   Required:
+%     -nii              4D diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -out              output name (without extension)
+%
+%   Options:
+%     -grad_perm        permutation of the gradient directions:
+%                       1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
+%     -grad_flip        sign flip of the gradient directions:
+%                       1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]
+%     -sdc              0 (default) or 1 = signal drift correction. Requires
+%                       data in acquisition order with interspersed b=0 volumes
+%     -denoise          0 (default) or 1 = MP-PCA denoising
+%     -gibbs            0 (default) or 1 = Gibbs ringing correction
+%     -epi              structural image (T1 or T2, .nii) for EPI distortion
+%                       correction
+%     -epi_constraint   axes along which deformation is allowed, as a three
+%                       digit number, e.g. 010 (default 111)
+%     -epi_reg_mode     image registered to the structural: "fa" (default),
+%                       "b0" or "dwis"
+%     -epi_normcorr     1 (default) = normalized correlation, 0 = mutual
+%                       information as registration metric
+%     -use_fsl          0 (default) or 1 = motion/eddy correction with FSL
+%     -topup            reverse phase-encoding volume (.nii). Implies -use_fsl 1
+%
+%   Outputs:
+%     corrected.nii, corrected.bval, corrected.bvec   preprocessed data
+%     corrected.gif                                   animated quality check
+%
+%   Example:
+%     mrtd_preproc -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out dwi_preproc -denoise 1 -gibbs 1 -epi T1.nii
+%
+%   See also MRTQuant.PerformMocoEPI, MRTQuant.PerformMocoEPI_FSL
 
+    global MRIToolkit;
+    coptions = mrtd_parse_options('mrtd_preproc', varargin, {'-nii','-bval','-bvec','-out','-grad_perm','-grad_flip','-sdc','-denoise','-gibbs','-epi','-epi_constraint','-epi_reg_mode','-epi_normcorr','-use_fsl','-topup'});
     if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-        help = 'This tools perform common preprocessing (denoising, drift correction, Gibbs ringing correction) + motion correction / Eddy currents correction / EPI distorion correction (optional) of diffusion MRI data';
-        help = [help newline 'The gradient b-matrix is automatically reoriented.'];
-        help = [help newline];
-        help = [help newline 'usage: mrtd_preproc -nii file.nii -bval file.bval -bvec file.bvec -out corrected_file (other_options)'];
-        help = [help newline];
-        help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-                   ' 4=[x z y] =[y z x] 6=[z x y]'];
-        help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]'];
-        help = [help newline '-epi: .nii file to perform EPI correction (T1 or T2 image)'];
-        help = [help newline '-epi_constraint: allow deformation on specific axis. Input as a three digit number: 101'];
-        help = [help newline '-epi_reg_mode: image to use for registration to structural. One between "fa" (default), "b0", "dwis"'];
-        help = [help newline '-epi_normcorr: 0 or 1. Use normalized correlation in place of mutual information to drive the registration.'];        
-        help = [help newline '-denoise: 0 or 1. Perform MP-PCA denoising'];        
-        help = [help newline '-sdc: 0 or 1. Perform signal drift correction'];        
-        help = [help newline '-gibbs: 0 or 1. Perform Gibbs ringing correction'];        
-        help = [help newline '-use_fsl: 0 or 1. Whether to perform the processing via FSL.'];        
-        help = [help newline '-topup: reverse phase encoding file. If specified, processing will be performed via FSL.'];        
-        help = [help newline];
-        fprintf(help);
-        
+        mrtd_print_help('mrtd_preproc');
         return
     end
+    disp('mrtd_preproc');
     
     if(~isfield(MRIToolkit,'Elastix'))
         if(ismac)
@@ -111,7 +131,7 @@ function mrtd_preproc(varargin)
         gibbs = str2double(gibbs);
     end      
     denoise = GiveValueForName(coptions,'-denoise');
-    if(isempty(gibbs))
+    if(isempty(denoise))
         denoise = 0;
     else
         denoise = str2double(denoise);

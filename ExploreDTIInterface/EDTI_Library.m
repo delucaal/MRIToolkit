@@ -1,7 +1,3 @@
-%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
-%%% Alberto De Luca - alberto@isi.uu.nl $%%%
-%%% Distributed under the terms of LGPLv3  %%%
-
 % This class transforms the processing methods originally implemented in ExploreDTI
 % into a library, made consistent into a class enforcing its consistency,
 % ease of use and availability for scripting / command line tools without
@@ -11,6 +7,11 @@
 % First version 29/10/2019 as part of the class EDTI
 % 24/10/2020: All ExploreDTI are adapted and moved to this class as static
 % methods
+
+%%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
+%%% Alberto De Luca - alberto@isi.uu.nl $%%%
+%%% Distributed under the terms of LGPLv3  %%%
+
 classdef EDTI_Library < handle
     
     methods(Static)
@@ -2038,7 +2039,7 @@ classdef EDTI_Library < handle
             
             sz = sz(:)';
             padSize = (sz-1)/2;
-            smooth = gaussian3(sz,arg,vox);
+            smooth = EDTI_Library.gaussian3(sz,arg,vox);
             
             D=convn(EDTI_Library.padreplicate(data,padSize),smooth, 'valid');
             D(maskn)=nan;
@@ -4600,7 +4601,7 @@ classdef EDTI_Library < handle
             
             padSize = (sz-1)/2;
             
-            smooth = gaussian3(sz,arg,vox);
+            smooth = EDTI_Library.gaussian3(sz,arg,vox);
             
             ret=convn(EDTI_Library.padreplicate(data,padSize),smooth, 'valid');
             ret(maskn)=nan;

@@ -1,3 +1,8 @@
+% Utilities to call Elastix / Transformix and to manage their installation.
+% Elastix is configured through MRIToolkit.Elastix (see
+% init/TemplateMRIToolkitDefineLocalVars.m) or installed automatically
+% with ImageRegistrations.DownloadElastix().
+
 %%%$ Included in MRIToolkit (https://github.com/delucaal/MRIToolkit) %%%
 %%% Alberto De Luca - alberto@isi.uu.nl $%%%
 %%% Distributed under the terms of LGPLv3  %%%
@@ -5,6 +10,10 @@
 classdef ImageRegistrations < handle
     methods(Static)
         function elastix_cmd = BasicElastixCall()
+            % Returns the shell command prefix to run Elastix, including
+            % the library path and, on macOS/Linux, the number of threads
+            % (OMP_NUM_THREADS, from the default parallel profile).
+            % Requires MRIToolkit.Elastix to be configured.
             global MRIToolkit;
             if(isfield(MRIToolkit,'Elastix'))
                 elastix_path = MRIToolkit.Elastix.Location;
@@ -29,6 +38,8 @@ classdef ImageRegistrations < handle
         end
 
         function transformix_cmd = BasicTransformixCall()
+            % Returns the shell command prefix to run Transformix, as
+            % BasicElastixCall does for Elastix.
             global MRIToolkit;
             if(isfield(MRIToolkit,'Elastix'))
                 elastix_path = MRIToolkit.Elastix.Location;
@@ -53,6 +64,15 @@ classdef ImageRegistrations < handle
         end
 
         function TransfPar = ElastixRotationMatrix(elastix_transform_file)
+            % Reads the parameters of an Elastix AffineDTI transform file
+            % (e.g. TransformParameters.0.txt) and returns them as a 4x3
+            % matrix, with the first two axes swapped to match the
+            % MRIToolkit convention:
+            %   row 1: rotations (degrees)
+            %   row 2: translations
+            %   row 3: scaling
+            %   row 4: shear
+            % Returns [] if the file does not exist; missing values are 0.
             TransfPar = [];
             
             if(exist(elastix_transform_file,"file") < 1)
@@ -86,6 +106,10 @@ classdef ImageRegistrations < handle
         end
 
         function DownloadElastix()
+            % Downloads Elastix 5.1.0 for the current platform from the
+            % official GitHub release, extracts it to ThirdParty/Elastix
+            % and saves its location in the local MRIToolkit settings, so
+            % that no manual configuration is needed.
             global MRIToolkit;
             download_url = '';
             if(ispc)

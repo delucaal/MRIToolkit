@@ -1,30 +1,53 @@
 function mrtd_dti_dki(varargin)
-disp('mrtd_dti_dki');
-coptions = varargin;
-if(isdeployed && length(varargin{1}) > 1)
-    coptions = varargin{1};
-end
-%     disp(varargin)
+%MRTD_DTI_DKI Fit the diffusion tensor (DTI) or kurtosis (DKI) model.
+%
+%   Usage:
+%     mrtd_dti_dki -nii file.nii -bval file.bval -bvec file.bvec -out prefix [options]
+%
+%   Required:
+%     -nii              4D diffusion MRI data (.nii or .nii.gz)
+%     -bval             b-values file (FSL format)
+%     -bvec             gradient directions file (FSL format)
+%     -out              output prefix (no extension)
+%
+%   Options:
+%     -dki              0 = DTI fit (default), 1 = DKI fit
+%     -estimator        "ols" (default, ordinary least squares), "wls"
+%                       (weighted least squares), "nls" (non-linear least
+%                       squares) or "rekindle" (robust, outlier rejection)
+%     -grad_perm        permutation of the gradient directions:
+%                       1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
+%     -grad_flip        sign flip of the gradient directions:
+%                       1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]
+%     -grad_header      (experimental) 0 = use -grad_perm/-grad_flip (default),
+%                       1 = permute/flip the gradients according to the header
+%     -grad_conform     (experimental) 0 (default) or 1 = apply to the gradients
+%                       the same conformation applied to the data
+%     -dki_constraints  stabilize the DKI fit by constraining the diagonal
+%                       kurtosis values to "min max", e.g. "0 Inf". Do not
+%                       combine with -mkcurve
+%     -mkcurve          0 (default) or 1 = stabilize the DKI fit with the
+%                       MK-curve method
+%     -preserve_header  0 (default) = normalized ExploreDTI-like header,
+%                       1 = keep the original world coordinates. Use 0 if you
+%                       plan to continue the analysis in ExploreDTI
+%
+%   Outputs:
+%     prefix.mat        ExploreDTI-compatible fit results
+%     prefix_FA/MD/L1/RD/FE/FEFA/DT/DTmrtrix.nii   DTI metrics
+%     prefix_MK/AK/RK/KA.nii                       DKI metrics (-dki 1 only)
+%
+%   Example:
+%     mrtd_dti_dki -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out dwi_dki -dki 1 -estimator wls
+%
+%   See also MRTQuant.PerformDTI_DKIFit, mrtd_dti_dki_folder
 
-if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
-    help = 'This tool performs DTI or DKI fit of diffusion MRI data';
-    help = [help newline];
-    help = [help newline 'usage: mrtd_dti_dki -dki 0-1 -nii file.nii -bval file.bval -bvec file.bvec -out output_prefix (other_options)'];
-    help = [help newline];
-    help = [help newline '-grad_header(beta): 0 off (default) use grad_perm/flip as below, or 1 permute/flip the gradients according to the header.'];
-    help = [help newline '-grad_perm: how to permute the diffusion gradients 1=[x y z] 2=[y x z] 3=[z y x]' ....
-        ' 4=[x z y] =[y z x] 6=[z x y]'];
-    help = [help newline '-grad_flip: how to flip the sign of the diffusion gradients 1=[x y z] 2=[-x y z] 3=[x -y z] 4=[x y -z]'];
-    help = [help newline '-estimator: one in "ols" (ordinary least squares),"wls" (weighted ls), "rekindle" (robust)'];
-    help = [help newline '-constraint_:dki: stabilize DKI with the a DKI constraint (>0) - exclusive with the following'];
-    help = [help newline '-mkcurve: stabilize DKI with the MK-Curve method (Fan et al.)'];
-    help = [help newline '-preserve_header: 0 (default) use a normalized ExploreDTI-like header, or 1 to preserve the original reference to world coordinates.'];
-    help = [help newline '                  If you plan on using ExploreDTI in subsequent steps, please use the normalized header.'];
-    help = [help newline];
-    fprintf(help);
-    
-    return
-end
+    coptions = mrtd_parse_options('mrtd_dti_dki', varargin, {'-nii','-bval','-bvec','-out','-dki','-estimator','-grad_perm','-grad_flip','-grad_header','-grad_conform','-dki_constraints','-mkcurve','-preserve_header'});
+    if(isempty(coptions) || isempty(coptions{1}) || strcmpi(coptions{1},'-help'))
+        mrtd_print_help('mrtd_dti_dki');
+        return
+    end
+    disp('mrtd_dti_dki');
 
 nii_file = '';
 bval_file = '';
@@ -35,7 +58,7 @@ grad_flip = [];
 estimator = 'ols';
 mkcurve = 0;
 dki = 0;
-dki_constraints = [];
+dki_constraints = '';
 preserve_header = 0;
 grad_header = 0;
 grad_conform = 0;
@@ -61,7 +84,11 @@ for input_id =1:2:length(coptions)
     elseif(strcmp(value,'-mkcurve'))
         mkcurve = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-dki_constraints'))
-        dki_constraints = str2double(coptions{input_id+1});
+        % Normalize "min max" or "[min max]" to the "[min max]" text expected by PerformDTI_DKIFit
+        dki_constraints = strtrim(regexprep(char(coptions{input_id+1}),'[\[\]]',''));
+        if(~isempty(dki_constraints))
+            dki_constraints = ['[' regexprep(dki_constraints,'\s+',' ') ']'];
+        end
     elseif(strcmp(value,'-preserve_header'))
         preserve_header = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-grad_header'))
@@ -77,9 +104,6 @@ if(isnan(grad_perm))
 end
 if(isnan(grad_flip))
     grad_flip = [];
-end
-if(isnan(dki_constraints))
-    dki_constraints = [];
 end
 
 if(isempty(nii_file))
