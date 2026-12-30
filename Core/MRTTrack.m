@@ -132,8 +132,7 @@ classdef MRTTrack < handle
             % anisotropic RFs have been added.
             
             if(isempty(obj.data))
-                warning('Cannot initialize RFs if data has not been set. Bailing out.');
-                return
+                error('MRIToolkit:NoData','Set the data with setData before adding response functions.');
             end
             if(exist('K','var') < 1)
                 K = 0;
@@ -184,12 +183,10 @@ classdef MRTTrack < handle
             % containing the three main eigenvalues of the diffusion tensor,
             % whereas meankurtosis is a scalar.
             if(isempty(obj.data))
-                warning('Cannot initialize RFs if data has not been set. Bailing out.');
-                return
+                error('MRIToolkit:NoData','Set the data with setData before adding response functions.');
             end
             if(obj.n_isotropic ~= 0)
-                warning('Please add all anisotropic RFs before any isotropic component.');
-                return
+                error('MRIToolkit:RFOrder','Add all anisotropic response functions before any isotropic one.');
             end
             
             if(exist('Offset','var') < 1)
@@ -228,12 +225,10 @@ classdef MRTTrack < handle
             % MRTTrack.Estimate_SM_Parameters_FromData.
             success = -1;
             if(isempty(obj.data))
-                warning('Cannot initialize RFs if data has not been set. Bailing out.');
-                return
+                error('MRIToolkit:NoData','Set the data with setData before adding response functions.');
             end
             if(obj.n_isotropic ~= 0)
-                warning('Please add all anisotropic RFs before any isotropic component.');
-                return
+                error('MRIToolkit:RFOrder','Add all anisotropic response functions before any isotropic one.');
             end
             pass_data = obj.data;
             pass_data.bvecs(:,3) = -pass_data.bvecs(:,3);
@@ -248,8 +243,7 @@ classdef MRTTrack < handle
                 min_bval = abs(obj.data.bvals-ubvals(ibv-1)) < 1/10*ubvals(ibv-1);
                 if(max(mean(lHRKernel(max_bval,:),1)) > ...
                         max(mean(lHRKernel(min_bval,:),1)))
-                    disp('Invalid parameters combination');
-                    return
+                    error('MRIToolkit:InvalidRF','Invalid response function: its signal increases with the b-value. Check the eigenvalues, kurtosis and offset.');
                 end
             end
 
@@ -284,12 +278,10 @@ classdef MRTTrack < handle
             % x(6) is the measurement at b=0.;
             
             if(isempty(obj.data))
-                warning('Cannot initialize RFs if data has not been set. Bailing out.');
-                return
+                error('MRIToolkit:NoData','Set the data with setData before adding response functions.');
             end
             if(obj.n_isotropic ~= 0)
-                warning('Please add all anisotropic RFs before any isotropic component.');
-                return
+                error('MRIToolkit:RFOrder','Add all anisotropic response functions before any isotropic one.');
             end
             obj.n_anisotropic = obj.n_anisotropic+length(noddi_parameters);
             [~,lLRKernel,lHRKernel] = mDRLMT_MakeNODDIKernel_multicomp(obj.data,obj.nDirections,noddi_parameters,[],0);
@@ -343,9 +335,7 @@ classdef MRTTrack < handle
             end
             
             if(~obj.isInitialized())
-                warning('Not all conditions are met to perform the deconvolution. Make sure you setted all needed parameters.');
-                output = [];
-                return
+                error('MRIToolkit:NotInitialized','Not ready for the deconvolution: set the data, at least one response function and the method first (see isInitialized).');
             end
             
             siz = obj.data_size;
@@ -383,8 +373,7 @@ classdef MRTTrack < handle
             
             [~,DeconvMethodCode] = MRTTrack.isSupportedMethod(obj.deconv_method); % -1 = failure; 1 = LSQNONNEG; 2 = DW_RegularizedDeconv; 3 = dRL
             if(DeconvMethodCode == -1)
-                warning('Unsupported deconvolution method.');
-                return;
+                error('MRIToolkit:UnsupportedMethod','Unsupported deconvolution method "%s". See MRTTrack.SupportedMethods().',obj.deconv_method);
             end
             
             TheTol = 1e-3;
@@ -1870,6 +1859,7 @@ classdef MRTTrack < handle
             end
             
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'bval', 'bvec', 'mask'},'MRTTrack.LoadNiiBvalBvec');
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 error('Need to specify the input .nii file');
@@ -1915,6 +1905,7 @@ classdef MRTTrack < handle
             end
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'out_file', 'fraction_file', 'mask_mode'},'MRTTrack.TerminateTractsWithFraction');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Need to specify the reference .MAT file');
@@ -2106,6 +2097,7 @@ classdef MRTTrack < handle
             end
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'out_file', 'fraction_file', 'mask_mode'},'MRTTrack.TerminateTractsWithFractionExperimental');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Need to specify the reference .MAT file');
@@ -2271,6 +2263,7 @@ classdef MRTTrack < handle
             end
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'out_file', 'mask_file'},'MRTTrack.TerminateTractsWithMask');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Need to specify the reference .MAT file');
@@ -2433,6 +2426,7 @@ classdef MRTTrack < handle
             end
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'out_file', 'mask_file'},'MRTTrack.SplitTractsWithMask');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Need to specify the reference .MAT file');
@@ -2749,6 +2743,7 @@ classdef MRTTrack < handle
             % maximum shell
             % lmax: the maximum spherical harmonics order. default 8 or
             % what is allowed by the protocol
+            CheckOptions(varargin,{'bvals', 'bvecs', 'bmat', 'basis', 'bvalue', 'lmax'},'MRTTrack.SHFitMatrix');
             bvals_file = GiveValueForName(varargin,'bvals');
             bvecs_file = GiveValueForName(varargin,'bvecs');
             txt_file = GiveValueForName(varargin,'bmat');
@@ -2870,6 +2865,7 @@ classdef MRTTrack < handle
             % "edti" (default),"dipy","mrtrix"
             % bvalue: which b-value to fit. Defaults to the maximum
             % lmax: the order of the spherical harmonics
+            CheckOptions(varargin,{'data', 'basis', 'bvalue', 'lmax'},'MRTTrack.dMRI_2_SH');
             data = GiveValueForName(varargin,'data');
             basis = GiveValueForName(varargin,'basis');
             bvalue = GiveValueForName(varargin,'bvalue');
@@ -2920,6 +2916,7 @@ classdef MRTTrack < handle
             % bmat: alternatively, the b-matrix (variable or file)
             % bvalue: the shell b-value. Defaults to the max
             % lmax: the order of the spherical harmonics
+            CheckOptions(varargin,{'bvals', 'bvecs', 'basis', 'bvalue', 'bmat', 'lmax', 'shcoeffs'},'MRTTrack.SH_2_dMRI');
             bvals = GiveValueForName(varargin,'bvals');
             bvecs = GiveValueForName(varargin,'bvecs');
             basis = GiveValueForName(varargin,'basis');
@@ -2988,6 +2985,8 @@ classdef MRTTrack < handle
             % lmax: the order of the spherical harmonics
             % output: the output .nii file (optional) - only valid if
             % specifying the input as file
+            CheckOptions(varargin,{'bvals', 'bvecs', 'basis_in', 'basis_out', 'bmat', 'shcoeffs', 'lmax', ...
+                'output', 'nvert'},'MRTTrack.SH_2_SH');
             bvals = GiveValueForName(varargin,'bvals');
             bvecs = GiveValueForName(varargin,'bvecs');
             basis_in = GiveValueForName(varargin,'basis_in');
@@ -3049,6 +3048,7 @@ classdef MRTTrack < handle
             % fod: the input FOD or the corresponding file
             % nvertices: the number of desired vertices
             % lmax: the spherical harmonics order
+            CheckOptions(varargin,{'fod', 'nvertices', 'lmax'},'MRTTrack.SH_FOD_2_Sphere');
             fod_file = GiveValueForName(varargin,'fod');
             if(isempty(fod_file))
                 error('Missing mandatory argument fod');
@@ -3097,6 +3097,7 @@ classdef MRTTrack < handle
             % (default 0.1)
             % max_peaks: maximum allowed number of peaks (default 3)
             % parallel: allow parallel computing (default 1)
+            CheckOptions(varargin,{'fod', 'lmax', 'max_peaks', 'peak_threshold', 'parallel'},'MRTTrack.FODPeaksAndMetrics');
             fod = GiveValueForName(varargin,'fod');
             if(isempty(fod))
                 error('Missing mandatory argument fod');
@@ -3168,6 +3169,7 @@ classdef MRTTrack < handle
             % max_peaks: maximum number of peaks to consider(default 3)
             % output: optional, name of the .mat file to save to
 
+            CheckOptions(varargin,{'mat1', 'mat2', 'output', 'peak_threshold', 'max_peaks'},'MRTTrack.CompareFODPeaksAndMetrics');
             mat1 = GiveValueForName(varargin,'mat1');
             if(isempty(mat1))
                 error('Missing mandatory argument mat1');
@@ -3254,6 +3256,7 @@ classdef MRTTrack < handle
             % input arguments:
             % mat_file: the input tractography mat file
             % output: the output tck file
+            CheckOptions(varargin,{'mat_file', 'output'},'MRTTrack.ConvertMatTractography2TCK');
             mat_file = GiveValueForName(varargin,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -3285,6 +3288,7 @@ classdef MRTTrack < handle
             % tck_file: the input tractography mat file
             % nii_file: a reference .nii file in the same space of the tck
             % output: the output MAT file
+            CheckOptions(varargin,{'tck_file', 'output', 'nii_file'},'MRTTrack.ConvertTCKTractography2Mat');
             tck_file = GiveValueForName(varargin,'tck_file');
             if(isempty(tck_file))
                 error('Missing mandatory argument tck_file');
@@ -3347,6 +3351,7 @@ classdef MRTTrack < handle
             % input arguments:
             % mat_file: the input tractography mat file
             % output: the output vtk file
+            CheckOptions(varargin,{'mat_file', 'output'},'MRTTrack.ConvertMatTractography2TRK');
             mat_file = GiveValueForName(varargin,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -3367,6 +3372,7 @@ classdef MRTTrack < handle
             % nii_file: a reference .nii file in the same space of the tck
             % mat_file: the reference EDTI .mat file, if available
             % output: the output MAT file
+            CheckOptions(varargin,{'trk_file', 'output', 'nii_file', 'mat_file'},'MRTTrack.ConvertTRKTractography2Mat');
             trk_file = GiveValueForName(varargin,'trk_file');
             if(isempty(trk_file))
                 error('Missing mandatory argument trk_file');
@@ -3449,6 +3455,7 @@ classdef MRTTrack < handle
             % input arguments:
             % mat_file: the input tractography mat file
             % output: the output vtk file
+            CheckOptions(varargin,{'mat_file', 'output'},'MRTTrack.ConvertMatTractography2VTK');
             mat_file = GiveValueForName(varargin,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -3470,6 +3477,7 @@ classdef MRTTrack < handle
             % offset: an [x,y,z] vector specificing a 3D translation
             % output: the output MAT file
             
+            CheckOptions(varargin,{'vtk_file', 'output', 'nii_file', 'mat_file', 'offset'},'MRTTrack.ConvertVTKTractography2Mat');
             vtk_file = GiveValueForName(varargin,'vtk_file');
             if(isempty(vtk_file))
                 error('Missing mandatory argument vtk_file');
@@ -3586,6 +3594,7 @@ classdef MRTTrack < handle
             %              inside each ROI is also kept, trimmed at the point
             %              where the streamline exits that ROI again.
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'output', 'params', 'filt_type'},'MRTTrack.FilterTractsANDGate');
             base_file = GiveValueForName(coptions,'mat_file');
             if(isempty(base_file))
                 error('Need to specify the input .mat file');
@@ -3812,6 +3821,7 @@ classdef MRTTrack < handle
             %   MRTTrack.ConcatenateMATTractographies('mat_file1','A.mat',...
             %       'mat_file2','B.mat','output','AB.mat')
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file*', 'output'},'MRTTrack.ConcatenateMATTractographies');
             mat_file1 = GiveValueForName(coptions,'mat_file1');
             if(isempty(mat_file1))
                 error('Need to specify at least 2 tractography mat files .mat file');
@@ -3871,6 +3881,7 @@ classdef MRTTrack < handle
             
             global MRIToolkit;
             
+            CheckOptions(varargin,{'mat_file', 'tract_file', 'output', 'keep_temp'},'MRTTrack.WMATractographyClustering');
             mat_file = GiveValueForName(varargin,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -4198,6 +4209,7 @@ classdef MRTTrack < handle
             global MRIToolkit;
             ShellAndPython.SetupRecoBundlesX();
             
+            CheckOptions(varargin,{'mat_file', 'tract_file', 'output'},'MRTTrack.TractographyClustering_RecoBundlesX');
             mat_file = GiveValueForName(varargin,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -4258,6 +4270,8 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformDTIBased_FiberTracking');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'output', 'SeedPointRes', 'StepSize', 'FAThresh', ...
+                'AngleThresh', 'FiberLengthRange', 'StoreTractometry'},'MRTTrack.PerformDTIBased_FiberTracking');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4357,6 +4371,8 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformCSD');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'rc_mask_file', 'output', 'Lmax', 'T1seg', 'save_sh', ...
+                'rf_dti', 'test_mode', 'mscsd'},'MRTTrack.PerformCSD');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4437,6 +4453,10 @@ classdef MRTTrack < handle
                 disp('Running MS-CSD (beta mode)...')
                 CSD_FOD = EDTI_Library.E_DTI_Get_HARDI_CSD_FOD_RC_MuSh(file_in,Lmax,rc_mask_file,filename_out,t1_seg);
             end
+            if(isempty(CSD_FOD))
+                error('MRIToolkit:CSDFailed',['MRTTrack.PerformCSD: the CSD fit failed and no FOD was written ' ...
+                    '(see the messages above). A common cause is too few gradient directions for Lmax = %d.'],Lmax);
+            end
             json.Parameters.mscsd = mscsd;
             
             NiftiIO_basic.WriteJSONDescription('output',filename_out,'props',json);
@@ -4481,6 +4501,9 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformFODBased_FiberTracking');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'fod_file', 'output', 'SeedPointRes', 'StepSize', ...
+                'StoreTractometry', 'FODThresh', 'AngleThresh', 'FiberLengthRange', ...
+                'SeedMask', 'RandomPerturbation'},'MRTTrack.PerformFODBased_FiberTracking');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4625,6 +4648,8 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformFODBased_ProbFiberTracking');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'fod_file', 'output', 'SeedPointRes', 'StepSize', ...
+                'FODThresh', 'AngleThresh', 'FiberLengthRange', 'SeedMask'},'MRTTrack.PerformFODBased_ProbFiberTracking');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4751,6 +4776,9 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformFODBased_FiberTracking');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'fod_basename', 'output', 'SeedPointRes', 'StepSize', ...
+                'FODThresh', 'AngleThresh', 'FiberLengthRange', 'SeedMask', ...
+                'InterpolationMode'},'MRTTrack.Perform_mFOD_FiberTracking_MergingFields');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4853,6 +4881,8 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformFODBased_FiberTracking');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'fod1', 'fod2', 'output', 'SeedPointRes', 'StepSize', ...
+                'FODThresh', 'AngleThresh', 'FiberLengthRange', 'SeedMask'},'MRTTrack.Perform_mFOD_FiberTracking');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -4959,6 +4989,8 @@ classdef MRTTrack < handle
             json.Description = my_help('MRTTrack.PerformFODBased_ProbFiberTracking_wScilPy');
             
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'basis_in', 'fod_file', 'output', 'NPV', 'StepSize', ...
+                'FODThresh', 'AngleThresh', 'FiberLengthRange', 'SeedMask'},'MRTTrack.PerformFODBased_ProbFiberTracking_wScilPy');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -5085,6 +5117,7 @@ classdef MRTTrack < handle
             % SNR: The SNR to add Rician Noise (Inf = No Noise)
             
             coptions = varargin;
+            CheckOptions(coptions,{'bvals', 'bvecs', 'fractions', 'eigenvalues', 'mks', 'angles', 'SNR'},'MRTTrack.SimulateCrossingFibersSignalWithDKI');
             bvals = GiveValueForName(coptions,'bvals');
             if(isempty(bvals))
                 error('Need to specify bvals');
@@ -5188,6 +5221,8 @@ classdef MRTTrack < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'output', 'eigvals', 'K', 'offset', 'normalize_fod', ...
+                'backward_compatibility', 'calibration_mask'},'MRTTrack.PerformGRL');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Need to specify the input .mat file');
@@ -5315,6 +5350,36 @@ for ij=1:2:length(coptions)
         value = coptions{ij+1};
         return
     end
+end
+end
+
+% Helper: checks the name/value options given to a method. Options that the
+% method does not use (e.g. misspelled) would otherwise be silently ignored:
+% they are reported with a warning. Entries of supported containing * are
+% wildcards (e.g. 'mat_file*').
+function CheckOptions(coptions,supported,method_name)
+if(mod(length(coptions),2) ~= 0)
+    error('MRIToolkit:InvalidOptions',['%s: options must be given as name/value pairs. ' ...
+        'Type "help %s" for the list of options.'],method_name,method_name);
+end
+wildcards = supported(contains(supported,'*'));
+for ij=1:2:length(coptions)
+    name = coptions{ij};
+    if(isstring(name) && isscalar(name))
+        name = char(name);
+    end
+    if(~ischar(name))
+        error('MRIToolkit:InvalidOptions',['%s: argument %d should be an option name. ' ...
+            'Type "help %s" for the list of options.'],method_name,ij,method_name);
+    end
+    if(any(strcmpi(name,supported)))
+        continue
+    end
+    if(any(cellfun(@(p) ~isempty(regexpi(name,['^' regexptranslate('wildcard',p) '$'],'once')),wildcards)))
+        continue
+    end
+    warning('MRIToolkit:UnknownOption',['%s: unknown option "%s" will be ignored. ' ...
+        'Type "help %s" for the list of options.'],method_name,name,method_name);
 end
 end
 

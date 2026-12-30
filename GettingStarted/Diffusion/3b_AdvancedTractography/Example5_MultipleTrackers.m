@@ -25,9 +25,10 @@ MRTTrack.PerformFODBased_FiberTracking('mat_file',mat_file,'fod_file',fod_file,.
 % At each step this tracker either follows the main orientation or samples
 % one of the FOD peaks. Step size and angle threshold are also randomly
 % perturbed, and tracking is repeated 10 times from each seed point.
-% Note: in the current version, any non-empty tracker type selects this
-% tracker with fixed settings (10 iterations, standard deviation 0.3 for
-% the step size and 10 for the angle threshold, uniform peak sampling).
+% Its defaults are 10 iterations, standard deviation 0.3 for the step size
+% and 10 for the angle threshold, and uniform peak sampling (weight_mode 0).
+% Any tracker property can be changed with MRIToolkit.fibertracker.parameters,
+% e.g. MRIToolkit.fibertracker.parameters.number_of_iterations = 5;
 MRIToolkit.fibertracker.type = 'DistProbSHTracker';
 MRTTrack.PerformFODBased_FiberTracking('mat_file',mat_file,'fod_file',fod_file,...
     'StepSize',1,'FODThresh',0.01,'AngleThresh',50,'FiberLengthRange',[30 500],...

@@ -23,6 +23,7 @@ classdef Neuro < handle
                error('No SPM path was specified. Please add it to the MRIToolkitDefineLocalVars.m file');               
             end
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output', 'force_wmh', 'flair_file'},'Neuro.CAT12Pipeline');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory argument nii_file');
@@ -61,6 +62,7 @@ classdef Neuro < handle
             % nii_file: the image to transform (.nii)
             % field_file: the CAT12 deformation field (.nii)
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'field_file'},'Neuro.CAT12ApplyDeformation');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory argument nii_file');
@@ -87,6 +89,7 @@ classdef Neuro < handle
             % Input arguments:
             % nii_file: the image to correct (.nii)
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file'},'Neuro.SPMBiasFieldCorrection');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory argument nii_file');
@@ -107,6 +110,7 @@ classdef Neuro < handle
             % interactive: 1 (default) shows the figure while writing,
             %   0 renders it off-screen
             coptions = varargin;
+            CheckOptions(coptions,{'gif_file', 'interactive', 'vol', 'overlay', 'axes'},'Neuro.MakeAnimatedGIFOfVolume');
             gif_file = GiveValueForName(coptions,'gif_file');
             if(isempty(gif_file))
                 error('Missing mandatory argument gif_file');
@@ -187,6 +191,7 @@ classdef Neuro < handle
             % nii_file: the image to skull-strip (.nii)
             % output: the output brain-extracted image (.nii)
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'Neuro.BrainExtractionWithRegistration');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory argument nii_file');
@@ -228,6 +233,7 @@ classdef Neuro < handle
             % labels_txt: text file with the names of the labels
             % output: the output folder
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'tract_file', 'label_file', 'labels_txt', 'output'},'Neuro.StructuralConnectivityAnalysis');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -267,6 +273,36 @@ for ij=1:2:length(coptions)
         value = coptions{ij+1};
         return
     end
+end
+end
+
+% Helper: checks the name/value options given to a method. Options that the
+% method does not use (e.g. misspelled) would otherwise be silently ignored:
+% they are reported with a warning. Entries of supported containing * are
+% wildcards (e.g. 'mat_file*').
+function CheckOptions(coptions,supported,method_name)
+if(mod(length(coptions),2) ~= 0)
+    error('MRIToolkit:InvalidOptions',['%s: options must be given as name/value pairs. ' ...
+        'Type "help %s" for the list of options.'],method_name,method_name);
+end
+wildcards = supported(contains(supported,'*'));
+for ij=1:2:length(coptions)
+    name = coptions{ij};
+    if(isstring(name) && isscalar(name))
+        name = char(name);
+    end
+    if(~ischar(name))
+        error('MRIToolkit:InvalidOptions',['%s: argument %d should be an option name. ' ...
+            'Type "help %s" for the list of options.'],method_name,ij,method_name);
+    end
+    if(any(strcmpi(name,supported)))
+        continue
+    end
+    if(any(cellfun(@(p) ~isempty(regexpi(name,['^' regexptranslate('wildcard',p) '$'],'once')),wildcards)))
+        continue
+    end
+    warning('MRIToolkit:UnknownOption',['%s: unknown option "%s" will be ignored. ' ...
+        'Type "help %s" for the list of options.'],method_name,name,method_name);
 end
 end
 

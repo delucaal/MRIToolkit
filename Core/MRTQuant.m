@@ -129,6 +129,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'MRTQuant.ApplyRescaleSlope');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory parameter nii_file');
@@ -161,6 +162,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'MRTQuant.ConformSpatialDimensions');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory parameter nii_file');
@@ -201,6 +203,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output', 'json_file'},'MRTQuant.RestoreSpatialDimensions');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory parameter nii_file');
@@ -263,6 +266,7 @@ classdef MRTQuant < handle
                 return;
             end
             coptions = varargin;
+            CheckOptions(coptions,{'bval', 'bvec', 'bval_file', 'bvec_file', 'output'},'MRTQuant.b_Matrix_from_bval_bvec');
             bval = GiveValueForName(coptions,'bval');
             bvec = GiveValueForName(coptions,'bvec');
             if(isempty(bval) || isempty(bvec))
@@ -370,6 +374,8 @@ classdef MRTQuant < handle
 
             coptions = varargin;
             par.bvalC = 0;
+            CheckOptions(coptions,{'target_bval', 'target_bval_tol', 'pol_degree', 'masking', 'nii_file', ...
+                'output'},'MRTQuant.PerformSignalDriftCorrection');
             tgt_bval = GiveValueForName(coptions,'target_bval');
             if(~isempty(tgt_bval))
                 par.bvalC = (tgt_bval);
@@ -446,6 +452,7 @@ classdef MRTQuant < handle
 
             coptions = varargin;
             params.suff = '';
+            CheckOptions(coptions,{'permute', 'flip', 'nii_file', 'output'},'MRTQuant.FlipPermuteSpatialDimensions');
             tgt_permute = GiveValueForName(coptions,'permute');
             tgt_flip = GiveValueForName(coptions,'flip');
             if(isempty(tgt_permute))
@@ -504,6 +511,7 @@ classdef MRTQuant < handle
 
             coptions = varargin;
             params.suff = '';
+            CheckOptions(coptions,{'res', 'nii_file', 'output', 'method'},'MRTQuant.ResampleDataSpatially');
             tgt_res = GiveValueForName(coptions,'res');
             if(isempty(tgt_res))
                 error('Missing mandatory parameter tgt_res');
@@ -580,6 +588,9 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.PerformDTI_DKIFit');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'mat_file', 'txt_file', 'mk_curve', 'dki', 'grad_perm', ...
+                'grad_flip', 'grad_header', 'grad_conform', 'fit_mode', ...
+                'dki_constraints', 'output', 'rekindle_kappa', 'mask_file'},'MRTQuant.PerformDTI_DKIFit');
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 mat_file = GiveValueForName(coptions,'mat_file');
@@ -832,6 +843,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.RefitDKIWithMKCurve');
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'output'},'MRTQuant.RefitDKIWithMKCurve');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -1064,6 +1076,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'no_preproc', 'repol', 'preserve_header'},'MRTQuant.EDTI_Data_2_MRIToolkit');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -1142,6 +1155,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'output', 'repol'},'MRTQuant.EDTI_Data_2_Nii');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -1225,6 +1239,9 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.PerformMocoEPI');
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'fit_mode', 'do_moco', 'failsafe', 'epi_tgt', ...
+                'epi_reg_type', 'constraint_epi', 'epi_reg_mode', 'output', ...
+                'use_normcorr'},'MRTQuant.PerformMocoEPI');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 error('Need to specify the input .mat file');
@@ -1398,9 +1415,8 @@ classdef MRTQuant < handle
 
             if isempty(par.E_path) || isempty(par.T_path)
                 if(~isdeployed)
-                    par.suc=0;
-                    disp('Cannot find an appropriate Elastix build...')
-                    return;
+                    error('MRIToolkit:ElastixNotFound',['Cannot find Elastix. Run ImageRegistrations.DownloadElastix() ' ...
+                        'or set MRIToolkit.Elastix.Location in MRIToolkitDefineLocalVars.m.']);
                 end
             end
 
@@ -1411,8 +1427,7 @@ classdef MRTQuant < handle
             % EDTI_Library.my_waitbar(1);close(h_w);pause(0.01);
 
             if isempty(DTI_files)
-                disp('Could not find relevant *.mat files... ')
-                return;
+                error('MRIToolkit:FileNotFound','MRTQuant.PerformMocoEPI: the input .mat file was not found or is not an ExploreDTI-like .mat file.');
             end
 
             suc = EDTI_Library.E_DTI_do_initial_check_reg_tra_files(par.E_path,par.T_path);
@@ -1491,6 +1506,8 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.PerformMocoEPI_FSL');
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'txt_file', 'bval_file', 'bvec_file', ...
+                'topup_nii', 'topup_dir', 'output', 'repol'},'MRTQuant.PerformMocoEPI_FSL');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 nii_file = GiveValueForName(coptions,'nii_file');
@@ -1812,6 +1829,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.SelectVolumesWithBvals');
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'bvals', 'output', 'tol'},'MRTQuant.SelectVolumesWithBvals');
             file_in = GiveValueForName(coptions,'mat_file');
             if(isempty(file_in))
                 file_in = GiveValueForName(coptions,'nii_file');
@@ -1896,6 +1914,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.ConcatenateVolumes');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_files', 'scale_wb0s', 'output'},'MRTQuant.ConcatenateVolumes');
             file_in = GiveValueForName(coptions,'nii_files');
             if(isempty(file_in))
                 error('Need to specify the input .nii files');
@@ -2015,6 +2034,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.SelectVolumesWithIndices');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'mat_file', 'indices', 'output'},'MRTQuant.SelectVolumesWithIndices');
             file_in = GiveValueForName(coptions,'nii_file');
             using_nii = 1;
             if(isempty(file_in))
@@ -2097,6 +2117,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'b0_tol', 'nii_file', 'mat_file'},'MRTQuant.GetNumOfB0sDWIs');
             b0_tol = GiveValueForName(coptions,'b0_tol');
             if(isempty(b0_tol))
                 b0_tol = 5;
@@ -2145,6 +2166,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.PerformGibbsRingingCorrection');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'MRTQuant.PerformGibbsRingingCorrection');
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 error('Missing mandatory argument nii_file');
@@ -2182,6 +2204,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.SortNiiWRTbval');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'txt_file', 'output'},'MRTQuant.SortNiiWRTbval');
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 error('Missing mandatory argument nii_file');
@@ -2241,6 +2264,7 @@ classdef MRTQuant < handle
             json.Description = my_help('MRTQuant.DiscardEmptyVolumes');
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'bmat', 'output'},'MRTQuant.DiscardEmptyVolumes');
             nii_file = GiveValueForName(coptions,'nii_file');
             if(isempty(nii_file))
                 error('Missing mandatory argument nii_file');
@@ -2290,6 +2314,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'mat_file', 'normalize', 'output'},'MRTQuant.AverageNormalizedResiduals');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 error('Missing mandatory argument mat_file');
@@ -2357,6 +2382,7 @@ classdef MRTQuant < handle
             % grad_perm: optional, how to permute the diffusion gradients
             % grad_flip: optional, how to flip the sign of the gradients
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'bval_file', 'bvec_file', 'grad_perm', 'grad_flip'},'MRTQuant.QuickNiiBvalBvecToMat');
             file_in = GiveValueForName(coptions,'nii_file');
             if(isempty(file_in))
                 error('Need to specify the target file');
@@ -2429,6 +2455,7 @@ classdef MRTQuant < handle
             end
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'MRTQuant.PerformMPPCADenoising');
             data_name = GiveValueForName(coptions,'nii_file');
             if(isempty(data_name))
                 error('Need to specify the target file (nii_file)');
@@ -2605,6 +2632,7 @@ classdef MRTQuant < handle
             % output: the output name prefix. Will add _denoised.nii
 
             coptions = varargin;
+            CheckOptions(coptions,{'nii_file', 'output'},'MRTQuant.PerformMPPCADenoising_orig');
             data_name = GiveValueForName(coptions,'nii_file');
             if(isempty(data_name))
                 error('Need to specify the target file (nii_file)');
@@ -2739,6 +2767,9 @@ classdef MRTQuant < handle
             end
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'bvec_file', 'bval_file', 'mask_file', ...
+                'output', 'min_bval', 'max_bval', 'Lambda', 'OutliersSD', 'ExtraSens', ...
+                'UseLP'},'MRTQuant.PerformSpectralDeconvolution');
             mat_file = GiveValueForName(coptions,'mat_file');
             if(isempty(mat_file))
                 data_name = GiveValueForName(coptions,'nii_file');
@@ -2848,6 +2879,9 @@ classdef MRTQuant < handle
 
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'txt_file', 'bvec_file', 'bval_file', ...
+                'mask_file', 'fit_dt', 'do_geoavg', 'output', 'min_bval', 'max_bval', ...
+                'b_thresh'},'MRTQuant.PerformSegmentedIVIMFit2comp');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -2984,6 +3018,9 @@ classdef MRTQuant < handle
 
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'mask_file', 'txt_file', 'bvec_file', ...
+                'bval_file', 'output', 'min_bval', 'max_bval', 'correct_data', ...
+                'do_geoavg'},'MRTQuant.PerformFW_Fit');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -3109,6 +3146,8 @@ classdef MRTQuant < handle
 
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'mask_file', 'txt_file', 'bvec_file', ...
+                'bval_file', 'output', 'min_bval', 'max_bval', 'correct_data'},'MRTQuant.PerformTensorFW_Fit');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -3231,6 +3270,8 @@ classdef MRTQuant < handle
 
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'txt_file', 'bvec_file', 'bval_file', ...
+                'mask_file', 'output', 'min_bval', 'max_bval', 'do_geoavg'},'MRTQuant.PerformIVIM_Fit');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -3345,6 +3386,8 @@ classdef MRTQuant < handle
 
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'nii_file', 'txt_file', 'bvec_file', 'bval_file', ...
+                'mask_file', 'output', 'min_bval', 'max_bval', 'do_geoavg'},'MRTQuant.PerformIVIM_FW_Fit');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -3452,6 +3495,7 @@ classdef MRTQuant < handle
             % output: the output SNR .nii
             coptions = varargin;
             disp('Incomplete implementation');
+            CheckOptions(coptions,{'nii_file', 'mat_file', 'txt_file', 'output'},'MRTQuant.EstimateSNRWithB0s');
             nii_name = GiveValueForName(coptions,'nii_file');
             mat_name = GiveValueForName(coptions,'mat_file');
             if(isempty(nii_name) && isempty(mat_name))
@@ -3503,6 +3547,7 @@ classdef MRTQuant < handle
             % output (optional): the output .nii file
             coptions = varargin;
 
+            CheckOptions(coptions,{'mat_file', 'output'},'MRTQuant.EstimateFitSNR');
             mat_name = GiveValueForName(coptions,'mat_file');
 
             if(isempty(mat_name))
@@ -3700,19 +3745,33 @@ for ij=1:2:length(coptions)
 end
 end
 
-% Helper: validate all the input parameters
-function value = ValidateInputParameters(coptions,supported_params)
+% Helper: checks the name/value options given to a method. Options that the
+% method does not use (e.g. misspelled) would otherwise be silently ignored:
+% they are reported with a warning. Entries of supported containing * are
+% wildcards (e.g. 'mat_file*').
+function CheckOptions(coptions,supported,method_name)
+if(mod(length(coptions),2) ~= 0)
+    error('MRIToolkit:InvalidOptions',['%s: options must be given as name/value pairs. ' ...
+        'Type "help %s" for the list of options.'],method_name,method_name);
+end
+wildcards = supported(contains(supported,'*'));
 for ij=1:2:length(coptions)
-    found = -1;
-    for ik=1:length(supported_params)
-        if(strcmpi(coptions{ij},supported_params{ik}))
-            found = ik;
-            break
-        end
+    name = coptions{ij};
+    if(isstring(name) && isscalar(name))
+        name = char(name);
     end
-    if(found == -1)
-        error(['Unrecognized input parameter ' coptions{ij}]);
+    if(~ischar(name))
+        error('MRIToolkit:InvalidOptions',['%s: argument %d should be an option name. ' ...
+            'Type "help %s" for the list of options.'],method_name,ij,method_name);
     end
+    if(any(strcmpi(name,supported)))
+        continue
+    end
+    if(any(cellfun(@(p) ~isempty(regexpi(name,['^' regexptranslate('wildcard',p) '$'],'once')),wildcards)))
+        continue
+    end
+    warning('MRIToolkit:UnknownOption',['%s: unknown option "%s" will be ignored. ' ...
+        'Type "help %s" for the list of options.'],method_name,name,method_name);
 end
 end
 

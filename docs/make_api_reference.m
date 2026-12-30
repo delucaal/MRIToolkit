@@ -135,7 +135,7 @@ fprintf(fid,'- [Command line tools](../../CommandLine/Readme.md)\n');
 fprintf(fid,'- [Getting started: tutorials and examples](../../GettingStarted/README.md)\n\n');
 fprintf(fid,'## Conventions\n\n');
 fprintf(fid,'- Most methods take name/value pairs, e.g. `MRTQuant.PerformDTI_DKIFit(''nii_file'',''dwi.nii.gz'',''output'',''dti.mat'')`. ');
-fprintf(fid,'Calling a method without arguments prints its help.\n');
+fprintf(fid,'Calling a method without arguments prints its help; unknown option names are reported with a warning.\n');
 fprintf(fid,'- NIfTI files can be given as `.nii` or `.nii.gz`. Outputs named by MRIToolkit follow the compression of the input, or `MRTQuant.EnforceNiiGz`.\n');
 fprintf(fid,'- Each output is accompanied by a `.json` sidecar with the fields `CallFunction`, `Description`, `ReferenceFile`, `ProcessingType` and `Parameters` (disable with `MRTQuant.EnforceJSON(false)`).\n');
 fprintf(fid,'- Diffusion data is stored either as NIfTI + `.bval`/`.bvec` (or a `.txt` b-matrix), or as an ExploreDTI-like `.mat` file created by `MRTQuant.PerformDTI_DKIFit`.\n\n');

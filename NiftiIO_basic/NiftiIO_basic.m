@@ -178,6 +178,7 @@ classdef NiftiIO_basic < handle
            % Input arguments:
            % json_file: the file to read
            
+            CheckOptions(varargin,{'json_file'},'NiftiIO_basic.ReadJSONDescription');
             json_file = GiveValueForName(varargin,'json_file');
             if(isempty(json_file))
                 error('Missing mandatory argument json_file');
@@ -215,6 +216,7 @@ classdef NiftiIO_basic < handle
                 return
             end
                 
+            CheckOptions(varargin,{'props', 'output'},'NiftiIO_basic.WriteJSONDescription');
             jsonprops = GiveValueForName(varargin,'props');
             if(isempty(jsonprops))
                 jsonprops = struct;
@@ -273,6 +275,36 @@ for ij=1:2:length(coptions)
         value = coptions{ij+1};
         return
     end
+end
+end
+
+% Helper: checks the name/value options given to a method. Options that the
+% method does not use (e.g. misspelled) would otherwise be silently ignored:
+% they are reported with a warning. Entries of supported containing * are
+% wildcards (e.g. 'mat_file*').
+function CheckOptions(coptions,supported,method_name)
+if(mod(length(coptions),2) ~= 0)
+    error('MRIToolkit:InvalidOptions',['%s: options must be given as name/value pairs. ' ...
+        'Type "help %s" for the list of options.'],method_name,method_name);
+end
+wildcards = supported(contains(supported,'*'));
+for ij=1:2:length(coptions)
+    name = coptions{ij};
+    if(isstring(name) && isscalar(name))
+        name = char(name);
+    end
+    if(~ischar(name))
+        error('MRIToolkit:InvalidOptions',['%s: argument %d should be an option name. ' ...
+            'Type "help %s" for the list of options.'],method_name,ij,method_name);
+    end
+    if(any(strcmpi(name,supported)))
+        continue
+    end
+    if(any(cellfun(@(p) ~isempty(regexpi(name,['^' regexptranslate('wildcard',p) '$'],'once')),wildcards)))
+        continue
+    end
+    warning('MRIToolkit:UnknownOption',['%s: unknown option "%s" will be ignored. ' ...
+        'Type "help %s" for the list of options.'],method_name,name,method_name);
 end
 end
 

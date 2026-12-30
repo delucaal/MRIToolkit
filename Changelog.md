@@ -25,6 +25,17 @@ Unreleased:
   deconvolution object, masking and b-matrix helpers).
 - API reference in docs/api, generated from the help text with
   docs/make_api_reference.m (one page per public class).
+- Unknown (e.g. misspelled) options given to MATLAB methods are reported with
+  a warning instead of being silently ignored; options not given as
+  name/value pairs give an error.
+- Fix: whole brain FOD tractography in parallel mode ignored
+  MRIToolkit.fibertracker.type/parameters (any custom tracker became
+  DistProbSHTracker with fixed settings). Serial and parallel tracking now
+  build the tracker the same way; DistProbSHTracker keeps its previous
+  parallel defaults, which can be changed with MRIToolkit.fibertracker.parameters.
+- MRTTrack.PerformCSD, PerformMocoEPI and the MRTTrack deconvolution setup
+  stop with a clear error when they fail, instead of printing a message and
+  letting the next step fail with an unrelated error.
 
 New in this version [1.7]:
 - Initial support for calculating structural connectivity (based on tools from EDTI)

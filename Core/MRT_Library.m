@@ -1185,6 +1185,57 @@ classdef MRT_Library < handle
 
         % Originally from ExploreDTI: Perform fiber tractography of any FOD in SH - Adapted
         % and parallelized. Supports multiple trackers
+        function [tracker_type,tracker_parameters] = FiberTrackerSettings()
+            % Returns the fiber tracker selected by the user with
+            % MRIToolkit.fibertracker.type ('' for the default
+            % deterministic SHTracker) and the tracker properties to set,
+            % from MRIToolkit.fibertracker.parameters (a struct, or []).
+            global MRIToolkit
+            tracker_type = '';
+            tracker_parameters = [];
+            if(isfield(MRIToolkit,'fibertracker'))
+                if(isfield(MRIToolkit.fibertracker,'type') && ~isempty(MRIToolkit.fibertracker.type))
+                    tracker_type = char(MRIToolkit.fibertracker.type);
+                end
+                if(isfield(MRIToolkit.fibertracker,'parameters'))
+                    tracker_parameters = MRIToolkit.fibertracker.parameters;
+                end
+            end
+        end
+
+        function t = CreateFiberTracker(v2w,tracker_type,tracker_parameters)
+            % Creates the fiber tracker used by whole brain FOD
+            % tractography, in serial and parallel mode alike.
+            % v2w: voxel to world matrix
+            % tracker_type: tracker class name, '' for SHTracker (default,
+            %   deterministic). DistProbSHTracker starts from 10 iterations,
+            %   step size and angle standard deviations 0.3 and 10 and
+            %   uniform peak sampling (weight_mode 0).
+            % tracker_parameters: struct of tracker properties to set
+            %   (e.g. number_of_iterations), or [].
+            % See MRT_Library.FiberTrackerSettings.
+            if(isempty(tracker_type))
+                t = SHTracker(v2w);
+            else
+                if(exist(tracker_type,'class') ~= 8)
+                    error('MRIToolkit:UnknownTracker','Unknown fiber tracker "%s" (MRIToolkit.fibertracker.type).',tracker_type);
+                end
+                t = feval(tracker_type,v2w);
+                if(strcmp(tracker_type,'DistProbSHTracker'))
+                    t.number_of_iterations = 10;
+                    t.stepSize_sd = 0.3;
+                    t.maxAngle_sd = 10;
+                    t.weight_mode = 0;
+                end
+            end
+            if(isstruct(tracker_parameters))
+                fields = fieldnames(tracker_parameters);
+                for field_id=1:length(fields)
+                    t.(fields{field_id}) = tracker_parameters.(fields{field_id});
+                end
+            end
+        end
+
         function WholeBrainFODTractography_par(reference_mat,CSD_FOD_or_file,p,f_out,store_tractometry,output_format)
             global MRIToolkit
             
@@ -1245,28 +1296,9 @@ classdef MRT_Library < handle
 
                 Tracts = cell(pool.NumWorkers,1);
                 TractsFOD = cell(pool.NumWorkers,1);
+                [tracker_type,tracker_parameters] = MRT_Library.FiberTrackerSettings();
                 parfor block = 1:pool.NumWorkers
-                    t = [];
-                    if(isfield(MRIToolkit,'fibertracker') < 1 || isfield(MRIToolkit.fibertracker,'type') < 1 ...
-                            || isempty(MRIToolkit.fibertracker.type))
-                        t = SHTracker(v2w);
-                    else
-%                         disp('Not yet supported')
-%                         continue
-                          disp('You are using a very experimental fiber tracker!');
-                          t = DistProbSHTracker(v2w);
-                          t.setNumberOfIterations(10);
-                          t.setParametersSD(0.3,10);
-                          t.weight_mode = 0;
-
-%                         eval(['t = ' MRIToolkit.fibertracker.type '(v2w);']);
-%                         if(isfield(MRIToolkit.fibertracker,'parameters'))
-%                             fields = fieldnames(MRIToolkit.fibertracker.parameters);
-%                             for field_id=1:length(fields)
-%                                 eval(['t.' fields{field_id} '= MRIToolkit.fibertracker.parameters.' fields{field_id} ';']);
-%                             end
-%                         end
-                    end
+                    t = MRT_Library.CreateFiberTracker(v2w,tracker_type,tracker_parameters);
                     t.setData(CSD_FOD);
                     t.setParameters(stepSize, threshold, maxAngle, lengthRange); t.setProgressbar(false);
                     [LTracts, LTractsFOD] = t.track(seedPointsSplit{block});
@@ -1433,28 +1465,18 @@ classdef MRT_Library < handle
                     seedPointsSplit(ij) = {seedPoint(:,(ij-1)*Step+1:min(ij*Step,size(seedPoint,2)))};
                 end
 
+                [tracker_type,~] = MRT_Library.FiberTrackerSettings();
+                if(~isempty(tracker_type) && ~strcmp(tracker_type,'DistProbSHTracker'))
+                    warning('MRIToolkit:TrackerIgnored',['Probabilistic tractography always uses DistProbSHTracker: ' ...
+                        'MRIToolkit.fibertracker.type = ''%s'' is ignored.'],tracker_type);
+                end
                 mat_files_to_join = {};
                 for iters=1:iterations
                     disp(['Iteration ' num2str(iters)]);
                     Tracts = cell(pool.NumWorkers,1);
                     TractsFOD = cell(pool.NumWorkers,1);
                     parfor block = 1:pool.NumWorkers
-                        t = [];
-                        if(isfield(MRIToolkit,'fibertracker') < 1 || isfield(MRIToolkit.fibertracker,'type') < 1 ...
-                                || isempty(MRIToolkit.fibertracker.type))
-                            t = DistProbSHTracker(v2w);
-    %                         t = MultiPeakTracker(v2w);
-                        else
-                            disp('Not yet supported')
-                            continue
-    %                         eval(['t = ' MRIToolkit.fibertracker.type '(v2w);']);
-    %                         if(isfield(MRIToolkit.fibertracker,'parameters'))
-    %                             fields = fieldnames(MRIToolkit.fibertracker.parameters);
-    %                             for field_id=1:length(fields)
-    %                                 eval(['t.' fields{field_id} '= MRIToolkit.fibertracker.parameters.' fields{field_id} ';']);
-    %                             end
-    %                         end
-                        end
+                        t = DistProbSHTracker(v2w);
                         t.setData(CSD_FOD);
                         t.setParameters(stepSize, threshold, maxAngle, lengthRange); t.setProgressbar(false);
                         t.setNumberOfIterations(1);

@@ -6599,19 +6599,8 @@ classdef EDTI_Library < handle
             lengthRange = [p.FiberLengthRange(1) p.FiberLengthRange(2)];
             v2w = diag(VDims); v2w(4,4) = 1;
             
-            t = [];
-            if(isfield(MRIToolkit,'fibertracker') < 1 || isfield(MRIToolkit.fibertracker,'type') < 1 ...
-                    || isempty(MRIToolkit.fibertracker.type))
-                t = SHTracker(v2w);
-            else
-                eval(['t = ' MRIToolkit.fibertracker.type '(v2w);']);
-                if(isfield(MRIToolkit.fibertracker,'parameters'))
-                    fields = fieldnames(MRIToolkit.fibertracker.parameters);
-                    for field_id=1:length(fields)
-                        eval(['t.' fields{field_id} '= MRIToolkit.fibertracker.parameters.' fields{field_id} ';']);
-                    end
-                end
-            end
+            [tracker_type,tracker_parameters] = MRT_Library.FiberTrackerSettings();
+            t = MRT_Library.CreateFiberTracker(v2w,tracker_type,tracker_parameters);
             t.setData(CSD_FOD);
             t.setParameters(stepSize, threshold, maxAngle, lengthRange); t.setProgressbar(false);
             [Tracts, TractsFOD] = t.track(seedPoint);
