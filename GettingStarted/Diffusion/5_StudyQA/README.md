@@ -1,17 +1,16 @@
-<p align="center">
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<img src="../../../img/MRIToolkitLogo.png" height="150"/> 
- </a> 
- </p>
+# Quality control reports of a whole study
 
-# MRIToolkit - Quality assessment of studies [update 14-03-2020] 
-If the data has been organized according to the BIDS format, the class **ReportMaker** eases the creation of HTML reports, such as:
-<p align="center">
-<img src="../../../img/ReportExample.png" height="150"/> 
-</p>
+If the data is organized in a [BIDS-like structure](../1_BIDSformat), the `ReportMaker` class creates an HTML report showing the same images for every subject, for example:
 
-The implementation of this class is still a bit crude, but seems to work! Check out the example above for a quick startup.
+<img src="../../../img/ReportExample.png" height="150"/>
 
-Once the report has been generated, just open the file index.html to inspect all the dataset! A 3D viewer based on [Papaya](http://ric.uthscsa.edu/mango/papaya.html) is also embedded. To use that, you will need to start a Javascript webserver in the folder of the report, for instance with [node.js](https://nodejs.org/it/).
+The script [Example4_MakeDataReport.m](Example4_MakeDataReport.m) creates a report with the T1-weighted image and the FA map of each subject. Each column of the report is added with `AddImage2Scan`; type `help ReportMaker.AddImage2Scan` for all options (view, animated GIF, multiple slices, colormap, overlay).
 
-I will soon add more instructions on the steps above.
+Open `Index.html` in the output folder to inspect the whole dataset. A 3D viewer based on [Papaya](http://ric.uthscsa.edu/mango/papaya.html) can also be embedded (`link_to_viewer = 1`). To use it, serve the report folder with a local web server, for example:
+
+```bash
+cd TestReport
+python3 -m http.server
+```
+
+and open the address it prints in a browser.

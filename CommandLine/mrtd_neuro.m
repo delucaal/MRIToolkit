@@ -5,8 +5,8 @@ function mrtd_neuro(varargin)
 %     mrtd_neuro -apply pipeline -t1 t1.nii -out output [options]
 %
 %   Required:
-%     -apply            "cat12pipeline" = segmentation with CAT12 (requires
-%                       SPM12 and CAT12), or "brainextraction" = brain
+%     -apply            'cat12pipeline' = segmentation with CAT12 (requires
+%                       SPM12 and CAT12), or 'brainextraction' = brain
 %                       extraction by registration to the MNI template
 %     -t1               T1-weighted image (.nii or .nii.gz)
 %     -out              output folder (cat12pipeline) or output file

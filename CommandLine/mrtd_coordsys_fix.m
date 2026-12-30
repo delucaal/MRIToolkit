@@ -9,16 +9,16 @@ function mrtd_coordsys_fix(varargin)
 %     -out              output image (.nii)
 %
 %   Options:
-%     -perm             permutation of the spatial dimensions, e.g. "2 1 3"
-%                       (default "1 2 3")
-%     -flip             flip of the spatial dimensions, e.g. "0 1 0"
-%                       (default "0 0 0")
+%     -perm             permutation of the spatial dimensions, e.g. '2 1 3'
+%                       (default '1 2 3')
+%     -flip             flip of the spatial dimensions, e.g. '0 1 0'
+%                       (default '0 0 0')
 %     -auto             0 (default) or 1 = conform the dimensions
 %                       automatically based on the header. Overrides -perm
 %                       and -flip
 %
 %   Example:
-%     mrtd_coordsys_fix -nii dwi.nii -out dwi_fixed.nii -flip "0 1 0"
+%     mrtd_coordsys_fix -nii dwi.nii -out dwi_fixed.nii -flip '0 1 0'
 %
 %   See also mrtd_coordsys_check, MRTQuant.FlipPermuteSpatialDimensions,
 %   MRTQuant.ConformSpatialDimensions

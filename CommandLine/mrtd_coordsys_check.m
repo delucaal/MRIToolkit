@@ -14,16 +14,16 @@ function mrtd_coordsys_check(varargin)
 %     -out              screenshot name, without extension
 %
 %   Options:
-%     -perm             permutation of the spatial dimensions, e.g. "2 1 3"
-%                       (default "1 2 3")
-%     -flip             flip of the spatial dimensions, e.g. "0 1 0"
-%                       (default "0 0 0")
+%     -perm             permutation of the spatial dimensions, e.g. '2 1 3'
+%                       (default '1 2 3')
+%     -flip             flip of the spatial dimensions, e.g. '0 1 0'
+%                       (default '0 0 0')
 %
 %   Outputs:
 %     screenshot.png    original (left) and flipped/permuted (right) data
 %
 %   Example:
-%     mrtd_coordsys_check -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out check -flip "0 1 0"
+%     mrtd_coordsys_check -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out check -flip '0 1 0'
 %
 %   See also mrtd_coordsys_fix, mrtd_test_gradients
 

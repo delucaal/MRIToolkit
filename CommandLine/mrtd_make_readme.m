@@ -68,6 +68,7 @@ fprintf(fid,'Options are passed as name/value pairs:\n\n');
 fprintf(fid,'```matlab\nmrtd_dti_dki -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out dwi_dti\n```\n\n');
 fprintf(fid,'Run a tool without arguments, or with `-help`, to print its usage. ');
 fprintf(fid,'In MATLAB, `help tool_name` shows the same text. Unknown options are reported with a warning.\n\n');
+fprintf(fid,'Put values containing spaces in single quotes, e.g. `-flip ''0 1 0''`: in MATLAB command syntax, double quotes do not group words.\n\n');
 fprintf(fid,'## Tools\n\n');
 fprintf(fid,'| Tool | Description |\n|---|---|\n');
 for ij=1:numel(tools)

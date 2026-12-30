@@ -102,8 +102,8 @@ classdef MRTQuant < handle
                     data = MRT_Library.RestoreImageHeaderOrientation(data,data.hdr);
                 end
 
-                if(MRIToolkit.EnforceNiiGz > 0 && ~contains(file_name,'nii.gz'))
-                    file_name = strrep(file_name,'nii','nii.gz');
+                if(MRIToolkit.EnforceNiiGz > 0 && endsWith(file_name,'.nii'))
+                    file_name = [file_name '.gz'];
                 end
                 save_untouch_nii(data, file_name);
             end
@@ -287,7 +287,9 @@ classdef MRTQuant < handle
                 end
                 txt_file = GiveValueForName(coptions,'output');
                 if(isempty(txt_file))
-                    error('Missing mandatory parameter output');
+                    % Default: same name and folder as the .bval file
+                    [fp,fn] = fileparts(bval_file);
+                    txt_file = fullfile(fp,[fn '.txt']);
                 end
                 EDTI_Library.E_DTI_convert_nii_dic_2_txt_exe2(bval_file,bvec_file,txt_file);
             else
@@ -1855,11 +1857,7 @@ classdef MRTQuant < handle
                 data = MRTQuant.LoadNifti(ON);
                 delete(ON);
                 
-                if(contains(volumes{volid},'nii.gz'))
-                    bmat = strrep(volumes{volid},'nii.gz','txt');
-                elseif(contains(volumes{volid},'nii'))
-                    bmat = strrep(volumes{volid},'nii','txt');
-                end
+                bmat = regexprep(volumes{volid},'\.nii(\.gz)?$','.txt');
                 if(exist(bmat,'file') < 1)
                     disp('Using bval/bvec instead of txt');
                     use_txt_or_bvalbvec = 2;
@@ -2369,7 +2367,6 @@ classdef MRTQuant < handle
             end
 
             ms2 = (default_extent-1)/2;
-            ms12 = ms2+1;
             [sx,sy,sz,st] = size(vol.img);
             % Zero padding
             ovol = vol.img;
@@ -2377,28 +2374,32 @@ classdef MRTQuant < handle
             vol.img(ms2+1:end-ms2,ms2+1:end-ms2,ms2+1:end-ms2,:) = ovol;
             clear ovol;
             
+            % Split the volume into slabs along z, one per parallel worker.
+            % Each slab extends 2*ms2 slices beyond its own (core) slices:
+            % a voxel receives contributions from windows centred up to ms2
+            % slices away, and each window needs ms2 slices on each side.
+            % The result is therefore identical to processing the whole
+            % volume at once, for any number of slices and workers.
             pool = gcp;
-            data_blocks = floor(size(vol.img,3)/pool.NumWorkers);
+            nz = size(vol.img,3);
+            halo = 2*ms2;
+            nblocks = max(1,min(pool.NumWorkers,floor(nz/halo)));
+            edges = round(linspace(0,nz,nblocks+1));
 
-            data_in_blocks = cell(pool.NumWorkers,1);
-            components_blocks = cell(pool.NumWorkers,1);
-            sigma_blocks = cell(pool.NumWorkers,1);
-            datarecon_blocks = cell(pool.NumWorkers,1);
-            global_indices = cell(pool.NumWorkers,1);
+            data_in_blocks = cell(nblocks,1);
+            core_in_block = cell(nblocks,1);
+            components_blocks = cell(nblocks,1);
+            sigma_blocks = cell(nblocks,1);
+            datarecon_blocks = cell(nblocks,1);
 
-            for ikx=1:pool.NumWorkers
-                indices = max(1,(ikx-1)*data_blocks-ms12):min(size(vol.img,3),ikx*data_blocks+ms12);
+            for ikx=1:nblocks
+                core = edges(ikx)+1:edges(ikx+1);
+                indices = max(1,core(1)-halo):min(nz,core(end)+halo);
                 data_in_blocks(ikx) = {vol.img(:,:,indices,:)};
-                global_indices(ikx) = {indices};
-            end
-            if(ikx*data_blocks < sz)
-               % Make sure to include the whole volume
-               indices = indices(end)+1:sz; 
-               data_in_blocks(end) = {cat(3,data_in_blocks{end},vol.img(:,:,indices,:))};
-               global_indices(end) = {cat(2,global_indices{end},indices)};
+                core_in_block(ikx) = {core - indices(1) + 1}; % position of the core slices in the slab
             end
 
-            parfor block=1:pool.NumWorkers
+            parfor block=1:nblocks
 
                 [sx,sy,sz,m] = size(data_in_blocks{block});
                 n = default_extent*default_extent*default_extent;
@@ -2478,29 +2479,16 @@ classdef MRTQuant < handle
 
             t = toc;
     
-            eb1 = find(global_indices{1} == global_indices{2}(ms12+1));
-            components_blocks(1) = {components_blocks{1}(:,:,1:eb1-1)};
-            sigma_blocks(1) = {sigma_blocks{1}(:,:,1:eb1-1)};
-            datarecon_blocks(1) = {datarecon_blocks{1}(:,:,1:eb1-1,:)};     
-            global_indices(1) = {global_indices{1}(1:eb1-1)};
-            for ixx=2:pool.NumWorkers-1
-                components_blocks(1) = {cat(3,components_blocks{1},components_blocks{ixx}(:,:,ms12+1:end-ms12-1))};
-                sigma_blocks(1) = {cat(3,sigma_blocks{1},sigma_blocks{ixx}(:,:,ms12+1:end-ms12-1))};
-                datarecon_blocks(1) = {cat(3,datarecon_blocks{1},datarecon_blocks{ixx}(:,:,ms12+1:end-ms12-1,:))};
-                global_indices(1) = {cat(2,global_indices{1},global_indices{ixx}(ms12+1:end-ms12-1))};
+            % Put the core slices of each slab back in place
+            DataRecon = zeros(size(vol.img),'like',datarecon_blocks{1});
+            noise_map = zeros(size(vol.img,1),size(vol.img,2),nz);
+            ncomponents = zeros(size(vol.img,1),size(vol.img,2),nz);
+            for ikx=1:nblocks
+                core = edges(ikx)+1:edges(ikx+1);
+                DataRecon(:,:,core,:) = datarecon_blocks{ikx}(:,:,core_in_block{ikx},:);
+                noise_map(:,:,core) = sigma_blocks{ikx}(:,:,core_in_block{ikx});
+                ncomponents(:,:,core) = components_blocks{ikx}(:,:,core_in_block{ikx});
             end
-            components_blocks(1) = {cat(3,components_blocks{1},components_blocks{end}(:,:,ms12+1:end))};
-            sigma_blocks(1) = {cat(3,sigma_blocks{1},sigma_blocks{end}(:,:,ms12+1:end))};
-            datarecon_blocks(1) = {cat(3,datarecon_blocks{1},datarecon_blocks{end}(:,:,ms12+1:end,:))};
-            global_indices(1) = {cat(2,global_indices{1},global_indices{end}(ms12+1:end))};
-            errors = sum(diff(global_indices{1}) ~= 1) > 0;
-            if(errors > 0)
-                error('Denoising: slice indices are not correct');
-            end
-            
-            DataRecon = datarecon_blocks{1};
-            noise_map = sigma_blocks{1};
-            ncomponents = components_blocks{1};
                 
             if(nargin > 1)
                 OUT.VD = vol.VD;

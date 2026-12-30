@@ -2356,8 +2356,12 @@ classdef EDTI_Library < handle
         % From ExploreDTI: read .nii files in the ExploreDTI format
         function [I, VDims, suc, hdr] = E_DTI_read_nifti_file(fn)
             
-            if(exist(fn,'file') < 1 && strcmp(fn(end-3:end),'.nii'))
+            requested_fn = fn;
+            if(exist(fn,'file') < 1 && endsWith(fn,'.nii'))
                 fn = [fn '.gz'];
+            end
+            if(exist(fn,'file') < 1)
+                error('MRIToolkit:FileNotFound','File not found: %s',requested_fn);
             end
             
             % This is a quick-and-dirty *.nii file reader...

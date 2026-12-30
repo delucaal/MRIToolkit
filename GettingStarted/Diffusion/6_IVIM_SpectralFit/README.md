@@ -1,16 +1,16 @@
-<p align="center">
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<img src="../../../img/MRIToolkitLogo.png" height="150"/> 
- </a> 
- </p>
+# IVIM and spectral (Laplace) fit
 
-# MRIToolkit - Spectral Fit / Laplace / Robust deconvolution [update 14-03-2020] 
-The method developed in [De Luca et al. 2018](https://pubmed.ncbi.nlm.nih.gov/30052293/) allows to perform a regularized Laplace fit of data at multiple diffusion weightings to disentangle an (ideally) arbitrary number of water pools, including IVIM, Free Water, and more.
+The method developed in [De Luca et al. 2018](https://pubmed.ncbi.nlm.nih.gov/30052293/) performs a regularized Laplace (spectral) fit of data acquired at multiple diffusion weightings, to separate an arbitrary number of water pools, including IVIM (pseudo-diffusion), free water and tissue. The data must have at least 4 different b-values.
 
-Try the method as follows:
+Example, on the low b-values of a preprocessed dataset:
+
 ```matlab
-MRTD.PerformSpectralDeconvolution('nii_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo_DWIs.nii','bval_file',...
-'sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.bval','bvec_file',...
-'sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.bvec','output','SpectralFit','min_bval',0.1,...
-'max_bval',1100,'mask_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo_FA.nii.gz')
+MRTQuant.PerformSpectralDeconvolution(...
+    'nii_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo_DWIs.nii',...
+    'bval_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.bval',...
+    'bvec_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.bvec',...
+    'mask_file','sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo_FA.nii',...
+    'min_bval',0.1,'max_bval',1100,'output','SpectralFit')
 ```
+
+Alternatively, pass an ExploreDTI-like `.mat` file with `'mat_file'` in place of `nii_file`, `bval_file` and `bvec_file`. Type `help MRTQuant.PerformSpectralDeconvolution` for all options (regularization, outlier rejection).

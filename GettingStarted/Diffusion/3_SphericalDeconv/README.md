@@ -1,24 +1,28 @@
-<p align="center">
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<img src="../../../img/MRIToolkitLogo.png" height="150"/> 
- </a> 
- </p>
+# Spherical deconvolution and fiber tractography
 
-# MRIToolkit - Spherical deconvolution and Fiber tractography [update 14-03-2020] 
-MRIToolkit uses the ExploreDTI engine to perform deterministic fiber tractography, either using DTI or Spherical Deconvolution techniques. In the latter case, the fiber orientation distributions (FOD) can also be exported to the MRtrix3 or Dipy format to use their tractography algorithms.
+MRIToolkit estimates fiber orientation distributions (FOD) with spherical deconvolution and performs deterministic fiber tractography, based on either DTI or an FOD. The FODs can also be exported to MRtrix3 or Dipy (see [example 4](../4_MRTrix_Dipy)).
 
-The following examples assume that the data has been [Preprocessed](../2_Preprocessing_DTI).
+Available deconvolution methods:
 
-- To perform DTI-based fiber tractography, type the following:
+| Method | Function | Reference |
+|---|---|---|
+| GRL with automatic settings (recommended) | `MRTTrack.PerformGRL` | [Guo et al.](https://arxiv.org/abs/1910.05372) |
+| GRL, damped Richardson-Lucy, mFOD (customizable) | the `MRTTrack` class | [Guo et al.](https://arxiv.org/abs/1910.05372), [Dell'Acqua et al.](https://www.ncbi.nlm.nih.gov/pubmed/19781650), [De Luca et al.](https://www.biorxiv.org/content/10.1101/739136v1) |
+| CSD and multi-shell CSD | `MRTTrack.PerformCSD` | [Tournier et al.](https://www.ncbi.nlm.nih.gov/pubmed/18583153), [Jeurissen et al.](https://www.sciencedirect.com/science/article/pii/S1053811914006442) |
+
+## Examples
+
+- [Example2_mFOD_GRL.m](Example2_mFOD_GRL.m): GRL (one call, or with user-defined response functions) and mFOD on the output of the [preprocessing example](../2_Preprocessing_DTI), followed by whole-brain tractography, termination of the streamlines at the tissue interfaces and export to MRtrix3 `.tck`.
+- [Example3_CSD.m](Example3_CSD.m): CSD and tractography on data in the Human Connectome Project format.
+
+## DTI-based tractography
+
 ```matlab
-EDTI.PerformDTIBased_FiberTracking('mat_file','sub-MRI_ses-1/dwi/sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.mat',...
-    'FAThresh',0.2,...
+MRTTrack.PerformDTIBased_FiberTracking('mat_file','sub-MRI_ses-1/dwi/sub-MRI_ses-1_dMRI_B2500_S15_MB2_v2_1_FP_denoised_MD_C_trafo.mat',...
     'SeedPointRes',[2 2 2],'AngleThresh',30,'StepSize',1,...
     'output','sub-MRI_ses-1/dwi/DTI_Tracking.mat')
 ```
 
-- To perform spherical deconvolution, the syntax is fairly similar to the above, but an FOD must be generated first. MRIToolkit implements CSD and MSCSD (from ExploreDTI), as well as the damped Richardson Lucy (dRL), Generalized Richardson Lucy (GRL) and mFOD algorithms.
-    - To perform mFOD/GRL/dRL, follow [Example2_mFOD_GRL.m](Example2_mFOD_GRL.m)
-    - To perform CSD, follow [Example3_CSD.m](Example3_CSD.m)
+## Visualization
 
-This will generate a .mat file in ExploreDTI-like format. You can **visualize the result** with [ExploreDTI](http://www.exploredti.com) itself, my own **Visor** app (soon available), or convert it to Trackvis / MRtrix formats (tck/trk).
+Tractography is saved in the ExploreDTI `.mat` format, which can be visualized in [ExploreDTI](http://www.exploredti.com) or converted to other formats with `MRTTrack.ConvertMatTractography2TCK` (MRtrix3), `ConvertMatTractography2TRK` (TrackVis) and `ConvertMatTractography2VTK` (Slicer).

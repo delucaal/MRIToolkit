@@ -6,8 +6,8 @@ function mrtd_deconv_fod(varargin)
 %     mrtd_deconv_fod -method method -mat file.mat -out prefix [options]
 %
 %   Required:
-%     -method           "csd", "mscsd", "grl", "grl_auto", "mfod" or "lasso"
-%                       (default "csd")
+%     -method           'csd', 'mscsd', 'grl', 'grl_auto', 'mfod' or 'lasso'
+%                       (default 'csd')
 %     -nii              4D diffusion MRI data (.nii or .nii.gz)
 %     -bval             b-values file (FSL format)
 %     -bvec             gradient directions file (FSL format)
@@ -21,18 +21,18 @@ function mrtd_deconv_fod(varargin)
 %     -grad_flip        sign flip of the gradient directions:
 %                       1=[x y z] (default) 2=[-x y z] 3=[x -y z] 4=[x y -z]
 %     -lmax             spherical harmonics order (default 8; csd and mscsd)
-%     -t1_seg           T1 segmentation from "fsl_anat" (mscsd only)
+%     -t1_seg           T1 segmentation from 'fsl_anat' (mscsd only)
 %
 %   Options for grl, mfod and lasso:
 %     -aniso_rf_dti     add an anisotropic response function (DTI model).
-%                       Eigenvalues in um2/ms, e.g. "1.7 0.2 0.2"
+%                       Eigenvalues in um2/ms, e.g. '1.7 0.2 0.2'
 %     -aniso_rf_dki     add an anisotropic response function (DKI model).
 %                       Eigenvalues in um2/ms and mean kurtosis, e.g.
-%                       "1.7 0.2 0.2 1", or "auto" to estimate it from the data
+%                       '1.7 0.2 0.2 1', or 'auto' to estimate it from the data
 %     -aniso_rf_noddi   add an anisotropic response function (NODDI model).
-%                       Six values: "intra-cellular-volume free-diffusivity*10^9
+%                       Six values: 'intra-cellular-volume free-diffusivity*10^9
 %                       watson-concentration isotropic-fraction
-%                       isotropic-diffusivity b0-amplitude"
+%                       isotropic-diffusivity b0-amplitude'
 %     -iso_rf           add an isotropic response function (ADC model).
 %                       Diffusivity in um2/ms, e.g. 0.7 for GM, 3 for CSF.
 %                       Can be repeated
@@ -56,7 +56,7 @@ function mrtd_deconv_fod(varargin)
 %   Examples:
 %     mrtd_deconv_fod -method grl_auto -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out GRL
 %     mrtd_deconv_fod -method mfod -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out mFOD ...
-%         -aniso_rf_dki auto -aniso_rf_noddi "0.4 1.7 1 0 3 1" -iso_rf 3
+%         -aniso_rf_dki auto -aniso_rf_noddi '0.4 1.7 1 0 3 1' -iso_rf 3
 %
 %   See also MRTTrack.PerformCSD, MRTTrack.PerformGRL, MRTTrack, mrtd_track
 

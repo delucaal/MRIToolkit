@@ -1854,7 +1854,7 @@ classdef MRTTrack < handle
             % interface) 'gm_only' (only the GM part of a tract)
             
             if( isempty(varargin))
-                help('SphericalDeconvolution.TerminateTractsWithFraction');
+                help('MRTTrack.TerminateTractsWithFraction');
                 return;
             end
             
@@ -1881,6 +1881,16 @@ classdef MRTTrack < handle
             end
             
             load(tract_file);
+            % Per-point properties are empty when the tractography was
+            % computed without StoreTractometry: use empty cells, which
+            % are kept empty by TrimPerPointProperty
+            if(~iscell(TractFA)), TractFA = cell(size(Tracts)); end
+            if(~iscell(TractMD)), TractMD = cell(size(Tracts)); end
+            if(~iscell(TractGEO)), TractGEO = cell(size(Tracts)); end
+            if(~iscell(TractFE)), TractFE = cell(size(Tracts)); end
+            if(~iscell(TractLambdas)), TractLambdas = cell(size(Tracts)); end
+            if(~iscell(TractAng)), TractAng = cell(size(Tracts)); end
+            if(~iscell(TractsFOD)), TractsFOD = cell(size(Tracts)); end
             load(mat_file,'FA','VDims');
             
             [sx,sy,sz] = size(FA);
@@ -1910,6 +1920,7 @@ classdef MRTTrack < handle
             
             for tid=1:length(Tracts)
                 tract = Tracts{tid};
+                npts = size(tract,1);
                 
                 points2keep = false(size(tract,1),1);
                 for l=1:size(tract,1)
@@ -1945,13 +1956,13 @@ classdef MRTTrack < handle
                         
                         new_tracts{end+1} = TP;
                         new_tracts_L{end+1} = size(new_tracts{end},1);
-                        new_tracts_FA{end+1} = TractFA{tid}(points2keep_l);
-                        new_tracts_MD{end+1} = TractMD{tid}(points2keep_l);
-                        new_tracts_GEO{end+1} = TractGEO{tid}(points2keep_l,:);
-                        new_tracts_FE{end+1} = TractFE{tid}(points2keep_l,:);
-                        new_tracts_Lambdas{end+1} = TractLambdas{tid}(points2keep_l,:);
-                        new_tracts_FOD{end+1} = TractsFOD{tid}(points2keep_l);
-                        new_tracts_Angle{end+1} = TractAng{tid}(points2keep_l);
+                        new_tracts_FA{end+1} = TrimPerPointProperty(TractFA{tid},points2keep_l,npts);
+                        new_tracts_MD{end+1} = TrimPerPointProperty(TractMD{tid},points2keep_l,npts);
+                        new_tracts_GEO{end+1} = TrimPerPointProperty(TractGEO{tid},points2keep_l,npts);
+                        new_tracts_FE{end+1} = TrimPerPointProperty(TractFE{tid},points2keep_l,npts);
+                        new_tracts_Lambdas{end+1} = TrimPerPointProperty(TractLambdas{tid},points2keep_l,npts);
+                        new_tracts_FOD{end+1} = TrimPerPointProperty(TractsFOD{tid},points2keep_l,npts);
+                        new_tracts_Angle{end+1} = TrimPerPointProperty(TractAng{tid},points2keep_l,npts);
                         extra_tracts = extra_tracts+1;
                         
                     end
@@ -1964,13 +1975,13 @@ classdef MRTTrack < handle
                 tract = tract(points2keep,:);
                 Tracts{tid} = tract;
                 TractL{tid} = size(tract,1);
-                TractFA{tid} = TractFA{tid}(points2keep);
-                TractMD{tid} = TractMD{tid}(points2keep);
-                TractGEO{tid} = TractGEO{tid}(points2keep,:);
-                TractFE{tid} = TractFE{tid}(points2keep,:);
-                TractLambdas{tid} = TractLambdas{tid}(points2keep,:);
-                TractsFOD{tid} = TractsFOD{tid}(points2keep);
-                TractAng{tid} = TractAng{tid}(points2keep);
+                TractFA{tid} = TrimPerPointProperty(TractFA{tid},points2keep,npts);
+                TractMD{tid} = TrimPerPointProperty(TractMD{tid},points2keep,npts);
+                TractGEO{tid} = TrimPerPointProperty(TractGEO{tid},points2keep,npts);
+                TractFE{tid} = TrimPerPointProperty(TractFE{tid},points2keep,npts);
+                TractLambdas{tid} = TrimPerPointProperty(TractLambdas{tid},points2keep,npts);
+                TractsFOD{tid} = TrimPerPointProperty(TractsFOD{tid},points2keep,npts);
+                TractAng{tid} = TrimPerPointProperty(TractAng{tid},points2keep,npts);
                 
             end
             
@@ -2027,7 +2038,7 @@ classdef MRTTrack < handle
             % interface) 'gm_only' (only the GM part of a tract)
             
             if( isempty(varargin))
-                help('SphericalDeconvolution.TerminateTractsWithFraction');
+                help('MRTTrack.TerminateTractsWithFractionExperimental');
                 return;
             end
             
@@ -2192,7 +2203,7 @@ classdef MRTTrack < handle
             % mask_file: 'The tissue class fractions (.nii)'
             
             if( isempty(varargin))
-                help('SphericalDeconvolution.TerminateTractsWithFraction');
+                help('MRTTrack.TerminateTractsWithMask');
                 return;
             end
             

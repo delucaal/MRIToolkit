@@ -12,9 +12,9 @@ function mrtd_dti_dki(varargin)
 %
 %   Options:
 %     -dki              0 = DTI fit (default), 1 = DKI fit
-%     -estimator        "ols" (default, ordinary least squares), "wls"
-%                       (weighted least squares), "nls" (non-linear least
-%                       squares) or "rekindle" (robust, outlier rejection)
+%     -estimator        'ols' (default, ordinary least squares), 'wls'
+%                       (weighted least squares), 'nls' (non-linear least
+%                       squares) or 'rekindle' (robust, outlier rejection)
 %     -grad_perm        permutation of the gradient directions:
 %                       1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
 %     -grad_flip        sign flip of the gradient directions:
@@ -24,7 +24,7 @@ function mrtd_dti_dki(varargin)
 %     -grad_conform     (experimental) 0 (default) or 1 = apply to the gradients
 %                       the same conformation applied to the data
 %     -dki_constraints  stabilize the DKI fit by constraining the diagonal
-%                       kurtosis values to "min max", e.g. "0 Inf". Do not
+%                       kurtosis values to 'min max', e.g. '0 Inf'. Do not
 %                       combine with -mkcurve
 %     -mkcurve          0 (default) or 1 = stabilize the DKI fit with the
 %                       MK-curve method
@@ -84,7 +84,7 @@ for input_id =1:2:length(coptions)
     elseif(strcmp(value,'-mkcurve'))
         mkcurve = str2double(coptions{input_id+1});
     elseif(strcmp(value,'-dki_constraints'))
-        % Normalize "min max" or "[min max]" to the "[min max]" text expected by PerformDTI_DKIFit
+        % Normalize 'min max' or '[min max]' to the '[min max]' text expected by PerformDTI_DKIFit
         dki_constraints = strtrim(regexprep(char(coptions{input_id+1}),'[\[\]]',''));
         if(~isempty(dki_constraints))
             dki_constraints = ['[' regexprep(dki_constraints,'\s+',' ') ']'];

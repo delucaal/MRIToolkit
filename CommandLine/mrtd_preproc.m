@@ -27,8 +27,8 @@ function mrtd_preproc(varargin)
 %                       correction
 %     -epi_constraint   axes along which deformation is allowed, as a three
 %                       digit number, e.g. 010 (default 111)
-%     -epi_reg_mode     image registered to the structural: "fa" (default),
-%                       "b0" or "dwis"
+%     -epi_reg_mode     image registered to the structural: 'fa' (default),
+%                       'b0' or 'dwis'
 %     -epi_normcorr     1 (default) = normalized correlation, 0 = mutual
 %                       information as registration metric
 %     -use_fsl          0 (default) or 1 = motion/eddy correction with FSL
@@ -194,7 +194,7 @@ function mrtd_preproc(varargin)
         'grad_flip',grad_flip);
     
     disp('Motion correction');
-    % If an EPI tgt is specified, make sure it is Elastix "friendly"
+    % If an EPI tgt is specified, make sure it is Elastix 'friendly'
     if(~isempty(epi_tgt))
         temp_tgt = strrep(temp_file,'.nii','_target.nii');
         MRTQuant.ConformSpatialDimensions('nii_file',epi_tgt,'output',temp_tgt);

@@ -1,26 +1,28 @@
-<p align="center">
-<a href="https://github.com/delucaal/MRIToolkit"> 
-<img src="../../../img/MRIToolkitLogo.png" height="150"/> 
- </a> 
- </p>
+# Organizing DICOM data in a BIDS-like structure
 
-# MRIToolkit - BIDS like organization [update 14-03-2020] 
-The Brain Imaging Data Structure [(BIDS)](https://en.wikipedia.org/wiki/Brain_Imaging_Data_Structure) makes the organization of large studies very convenient, and eases the scripting of complex pipelines.
+The Brain Imaging Data Structure ([BIDS](https://bids.neuroimaging.io)) makes large studies easy to organize and simplifies the scripting of complex pipelines.
 
-To start, create a root folder for the project with a subfolder *DICOM*. In *DICOM*, copy (or link) all the DICOM folders of the subjects, as in this example:
-<p align="center">
+To start, create a root folder for the project with a subfolder `DICOM`. In `DICOM`, copy (or link) the DICOM folders of all subjects, as in this example:
+
 <img src="../../../img/img_bids.png" width="300">
-</p>
 
-Then, type the following:
+Then run:
+
 ```matlab
 addpath(path_to_mritoolkit)
 MRIToolkitInit
 
 cd(path_to_root_of_project)
-NiftiIO_basic.OrganizeBIDSLike('DICOM',pwd)
+NiftiIO_basic.OrganizeDataBIDSLike('DICOM',pwd)
 ```
 
-The code will create a new folder RawNii, with one subfolder per subject.
+This creates:
 
-**Soon, all methods in MRIToolkit will create a JSON file for each processing step**
+- `RawNii`, with one subfolder per subject and the images sorted into `anat` (T1, T2, FLAIR) and `dwi` (diffusion) subfolders;
+- `derivatives`, for the processing results.
+
+**Requirements:** the DICOM conversion uses [dcm2niix](https://github.com/rordenlab/dcm2niix) (also included in MRIcroGL). Set its location in `MRIToolkitDefineLocalVars.m`:
+
+```matlab
+MRIToolkit.dcm2niix = '/path/to/dcm2niix';
+```

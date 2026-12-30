@@ -14,6 +14,8 @@ mrtd_dti_dki -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out dwi_dti
 
 Run a tool without arguments, or with `-help`, to print its usage. In MATLAB, `help tool_name` shows the same text. Unknown options are reported with a warning.
 
+Put values containing spaces in single quotes, e.g. `-flip '0 1 0'`: in MATLAB command syntax, double quotes do not group words.
+
 ## Tools
 
 | Tool | Description |
@@ -46,16 +48,16 @@ Required:
   -out              screenshot name, without extension
 
 Options:
-  -perm             permutation of the spatial dimensions, e.g. "2 1 3"
-                    (default "1 2 3")
-  -flip             flip of the spatial dimensions, e.g. "0 1 0"
-                    (default "0 0 0")
+  -perm             permutation of the spatial dimensions, e.g. '2 1 3'
+                    (default '1 2 3')
+  -flip             flip of the spatial dimensions, e.g. '0 1 0'
+                    (default '0 0 0')
 
 Outputs:
   screenshot.png    original (left) and flipped/permuted (right) data
 
 Example:
-  mrtd_coordsys_check -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out check -flip "0 1 0"
+  mrtd_coordsys_check -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out check -flip '0 1 0'
 
 See also mrtd_coordsys_fix, mrtd_test_gradients
 ```
@@ -73,16 +75,16 @@ Required:
   -out              output image (.nii)
 
 Options:
-  -perm             permutation of the spatial dimensions, e.g. "2 1 3"
-                    (default "1 2 3")
-  -flip             flip of the spatial dimensions, e.g. "0 1 0"
-                    (default "0 0 0")
+  -perm             permutation of the spatial dimensions, e.g. '2 1 3'
+                    (default '1 2 3')
+  -flip             flip of the spatial dimensions, e.g. '0 1 0'
+                    (default '0 0 0')
   -auto             0 (default) or 1 = conform the dimensions
                     automatically based on the header. Overrides -perm
                     and -flip
 
 Example:
-  mrtd_coordsys_fix -nii dwi.nii -out dwi_fixed.nii -flip "0 1 0"
+  mrtd_coordsys_fix -nii dwi.nii -out dwi_fixed.nii -flip '0 1 0'
 
 See also mrtd_coordsys_check, MRTQuant.FlipPermuteSpatialDimensions,
 MRTQuant.ConformSpatialDimensions
@@ -152,8 +154,8 @@ Options:
                     correction
   -epi_constraint   axes along which deformation is allowed, as a three
                     digit number, e.g. 010 (default 111)
-  -epi_reg_mode     image registered to the structural: "fa" (default),
-                    "b0" or "dwis"
+  -epi_reg_mode     image registered to the structural: 'fa' (default),
+                    'b0' or 'dwis'
   -epi_normcorr     1 (default) = normalized correlation, 0 = mutual
                     information as registration metric
   -use_fsl          0 (default) or 1 = motion/eddy correction with FSL
@@ -185,9 +187,9 @@ Required:
 
 Options:
   -dki              0 = DTI fit (default), 1 = DKI fit
-  -estimator        "ols" (default, ordinary least squares), "wls"
-                    (weighted least squares), "nls" (non-linear least
-                    squares) or "rekindle" (robust, outlier rejection)
+  -estimator        'ols' (default, ordinary least squares), 'wls'
+                    (weighted least squares), 'nls' (non-linear least
+                    squares) or 'rekindle' (robust, outlier rejection)
   -grad_perm        permutation of the gradient directions:
                     1=[x y z] 2=[y x z] 3=[z y x] 4=[x z y] 5=[y z x] 6=[z x y]
   -grad_flip        sign flip of the gradient directions:
@@ -197,7 +199,7 @@ Options:
   -grad_conform     (experimental) 0 (default) or 1 = apply to the gradients
                     the same conformation applied to the data
   -dki_constraints  stabilize the DKI fit by constraining the diagonal
-                    kurtosis values to "min max", e.g. "0 Inf". Do not
+                    kurtosis values to 'min max', e.g. '0 Inf'. Do not
                     combine with -mkcurve
   -mkcurve          0 (default) or 1 = stabilize the DKI fit with the
                     MK-curve method
@@ -226,7 +228,7 @@ Usage:
 
 Every file.bval in target_folder is processed together with the
 corresponding file.nii and file.bvec, using mrtd_dti_dki with output
-prefix "file". Datasets that already have a file_L1.nii output are
+prefix 'file'. Datasets that already have a file_L1.nii output are
 skipped. Requires the Parallel Computing Toolbox.
 
 Required:
@@ -234,11 +236,11 @@ Required:
 
 Options:
   -dki              0 = DTI fit (default), 1 = DKI fit
-  -estimator        "ols" (default), "wls", "nls" or "rekindle"
+  -estimator        'ols' (default), 'wls', 'nls' or 'rekindle'
   -grad_perm        permutation of the gradient directions (see mrtd_dti_dki)
   -grad_flip        sign flip of the gradient directions (see mrtd_dti_dki)
-  -dki_constraints  constrain the diagonal kurtosis values to "min max",
-                    e.g. "0 Inf". Do not combine with -mkcurve
+  -dki_constraints  constrain the diagonal kurtosis values to 'min max',
+                    e.g. '0 Inf'. Do not combine with -mkcurve
   -mkcurve          0 (default) or 1 = stabilize DKI with the MK-curve method
 
 Outputs:
@@ -260,8 +262,8 @@ Usage:
   mrtd_deconv_fod -method method -mat file.mat -out prefix [options]
 
 Required:
-  -method           "csd", "mscsd", "grl", "grl_auto", "mfod" or "lasso"
-                    (default "csd")
+  -method           'csd', 'mscsd', 'grl', 'grl_auto', 'mfod' or 'lasso'
+                    (default 'csd')
   -nii              4D diffusion MRI data (.nii or .nii.gz)
   -bval             b-values file (FSL format)
   -bvec             gradient directions file (FSL format)
@@ -275,18 +277,18 @@ Options:
   -grad_flip        sign flip of the gradient directions:
                     1=[x y z] (default) 2=[-x y z] 3=[x -y z] 4=[x y -z]
   -lmax             spherical harmonics order (default 8; csd and mscsd)
-  -t1_seg           T1 segmentation from "fsl_anat" (mscsd only)
+  -t1_seg           T1 segmentation from 'fsl_anat' (mscsd only)
 
 Options for grl, mfod and lasso:
   -aniso_rf_dti     add an anisotropic response function (DTI model).
-                    Eigenvalues in um2/ms, e.g. "1.7 0.2 0.2"
+                    Eigenvalues in um2/ms, e.g. '1.7 0.2 0.2'
   -aniso_rf_dki     add an anisotropic response function (DKI model).
                     Eigenvalues in um2/ms and mean kurtosis, e.g.
-                    "1.7 0.2 0.2 1", or "auto" to estimate it from the data
+                    '1.7 0.2 0.2 1', or 'auto' to estimate it from the data
   -aniso_rf_noddi   add an anisotropic response function (NODDI model).
-                    Six values: "intra-cellular-volume free-diffusivity*10^9
+                    Six values: 'intra-cellular-volume free-diffusivity*10^9
                     watson-concentration isotropic-fraction
-                    isotropic-diffusivity b0-amplitude"
+                    isotropic-diffusivity b0-amplitude'
   -iso_rf           add an isotropic response function (ADC model).
                     Diffusivity in um2/ms, e.g. 0.7 for GM, 3 for CSF.
                     Can be repeated
@@ -310,7 +312,7 @@ Outputs (grl, mfod, lasso):
 Examples:
   mrtd_deconv_fod -method grl_auto -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out GRL
   mrtd_deconv_fod -method mfod -nii dwi.nii -bval dwi.bval -bvec dwi.bvec -out mFOD ...
-      -aniso_rf_dki auto -aniso_rf_noddi "0.4 1.7 1 0 3 1" -iso_rf 3
+      -aniso_rf_dki auto -aniso_rf_noddi '0.4 1.7 1 0 3 1' -iso_rf 3
 
 See also MRTTrack.PerformCSD, MRTTrack.PerformGRL, MRTTrack, mrtd_track
 ```
@@ -367,8 +369,8 @@ Usage:
   mrtd_neuro -apply pipeline -t1 t1.nii -out output [options]
 
 Required:
-  -apply            "cat12pipeline" = segmentation with CAT12 (requires
-                    SPM12 and CAT12), or "brainextraction" = brain
+  -apply            'cat12pipeline' = segmentation with CAT12 (requires
+                    SPM12 and CAT12), or 'brainextraction' = brain
                     extraction by registration to the MNI template
   -t1               T1-weighted image (.nii or .nii.gz)
   -out              output folder (cat12pipeline) or output file

@@ -1,3 +1,11 @@
+Unreleased:
+- Fix: MRTQuant.PerformMPPCADenoising (also used by mrtd_preproc -denoise 1) could
+  silently drop slices when the number of slices was not a multiple of the
+  number of parallel workers, failed on volumes with few slices, and slightly
+  under-weighted the slices at the boundaries between workers. The result is
+  now identical for any number of workers. Denoised data from earlier
+  versions should be checked (number of slices) and re-processed if affected.
+
 New in this version [1.7]:
 - Initial support for calculating structural connectivity (based on tools from EDTI)
 

@@ -7,7 +7,7 @@ function mrtd_dti_dki_folder(varargin)
 %
 %   Every file.bval in target_folder is processed together with the
 %   corresponding file.nii and file.bvec, using mrtd_dti_dki with output
-%   prefix "file". Datasets that already have a file_L1.nii output are
+%   prefix 'file'. Datasets that already have a file_L1.nii output are
 %   skipped. Requires the Parallel Computing Toolbox.
 %
 %   Required:
@@ -15,11 +15,11 @@ function mrtd_dti_dki_folder(varargin)
 %
 %   Options:
 %     -dki              0 = DTI fit (default), 1 = DKI fit
-%     -estimator        "ols" (default), "wls", "nls" or "rekindle"
+%     -estimator        'ols' (default), 'wls', 'nls' or 'rekindle'
 %     -grad_perm        permutation of the gradient directions (see mrtd_dti_dki)
 %     -grad_flip        sign flip of the gradient directions (see mrtd_dti_dki)
-%     -dki_constraints  constrain the diagonal kurtosis values to "min max",
-%                       e.g. "0 Inf". Do not combine with -mkcurve
+%     -dki_constraints  constrain the diagonal kurtosis values to 'min max',
+%                       e.g. '0 Inf'. Do not combine with -mkcurve
 %     -mkcurve          0 (default) or 1 = stabilize DKI with the MK-curve method
 %
 %   Outputs:
